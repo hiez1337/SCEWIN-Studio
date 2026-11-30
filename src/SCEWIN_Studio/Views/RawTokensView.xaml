@@ -22,39 +22,34 @@
             <TextBlock Text="Полный список всех обнаруженных переменных Setup Question в дампе NVRAM с возможностью мгновенного поиска и фильтрации."
                        FontSize="13"
                        Margin="0,4,0,0"
+                       TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
         </StackPanel>
 
-        <!-- Filter Bar -->
+        <!-- Filter Bar (Search on top row for full width at 1300x820; category & modified toggle below) -->
         <Border Grid.Row="1"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
                 CornerRadius="8"
-                Padding="16,12"
-                Margin="0,0,0,16">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <!-- Search box -->
-                <TextBox Grid.Column="0"
-                         Text="{Binding RawSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                Padding="14,10"
+                Margin="0,0,0,14">
+            <StackPanel>
+                <!-- Full-width Search box -->
+                <TextBox Text="{Binding RawSearchQuery, UpdateSourceTrigger=PropertyChanged}"
                          ui:ControlHelper.PlaceholderText="{Binding L10n[Raw_SearchPlaceholder]}"
                          ui:ControlHelper.CornerRadius="6"
                          Height="34"
-                         Margin="0,0,16,0" />
+                         Margin="0,0,0,10" />
 
-                <!-- Category filter -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
-                    <TextBlock Text="{Binding L10n[Raw_CategoryFilter]}" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <ComboBox SelectedValue="{Binding RawCategoryFilter, Mode=TwoWay}"
-                              SelectedValuePath="Tag"
-                              MinWidth="200"
-                              Height="34">
+                <!-- Category filter + Only modified checkbox -->
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+                        <TextBlock Text="{Binding L10n[Raw_CategoryFilter]}" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <ComboBox SelectedValue="{Binding RawCategoryFilter, Mode=TwoWay}"
+                                  SelectedValuePath="Tag"
+                                  MinWidth="220"
+                                  Height="32">
                         <ComboBoxItem Content="Все категории" Tag="All" IsSelected="True" />
                         <Separator />
                         <ComboBoxItem Content="PCIe &amp; ASPM" Tag="ASPM" />
@@ -97,11 +92,11 @@
                 </StackPanel>
 
                 <!-- Only modified checkbox -->
-                <CheckBox Grid.Column="2"
-                          Content="{Binding L10n[Raw_OnlyModified]}"
+                <CheckBox Content="{Binding L10n[Raw_OnlyModified]}"
                           IsChecked="{Binding RawOnlyModified, Mode=TwoWay}"
                           VerticalAlignment="Center" />
-            </Grid>
+                </WrapPanel>
+            </StackPanel>
         </Border>
 
         <!-- Fully Virtualized ListView of TokenCards -->
@@ -126,7 +121,7 @@
                     <Setter Property="Background" Value="Transparent" />
                     <Setter Property="BorderThickness" Value="0" />
                     <Setter Property="Padding" Value="0" />
-                    <Setter Property="Margin" Value="0,0,0,10" />
+                    <Setter Property="Margin" Value="0,0,12,10" />
                     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
                     <Setter Property="Template">
                         <Setter.Value>

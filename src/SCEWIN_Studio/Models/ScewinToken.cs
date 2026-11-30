@@ -56,6 +56,38 @@ public partial class ScewinToken : ObservableObject
     public string SubCategory { get; set; } = "General";
     public string SafetyLevel { get; set; } = "Safe"; // Safe, Advanced, Warning
 
+    // Multi-occurrence metadata (distinguishes settings changed once vs duplicated across ports / CBS / OEM menus)
+    public int OccurrenceIndex { get; set; } = 1;
+    public int OccurrenceCount { get; set; } = 1;
+
+    public bool IsSingleOccurrence => OccurrenceCount <= 1;
+    public bool HasMultipleOccurrences => OccurrenceCount > 1;
+
+    public string OccurrenceBadgeText => HasMultipleOccurrences
+        ? $"×{OccurrenceCount} (#{OccurrenceIndex}/{OccurrenceCount})"
+        : "1×";
+
+    public string OccurrenceTooltipText
+    {
+        get
+        {
+            if (!HasMultipleOccurrences)
+            {
+                return "Уникальный параметр в BIOS: достаточно изменить 1 раз.";
+            }
+
+            if (HasMemoryTier)
+            {
+                return $"Встречается в дампе {OccurrenceCount} раз(а) (копия #{OccurrenceIndex} из {OccurrenceCount}) в разных уровнях таймингов (AMD CBS / MSI Overlay / AMD PBS). Обычно достаточно настроить основной уровень AMD CBS (при 0 = Auto в оверлее MSI) либо переопределить через оверлей MSI.";
+            }
+
+            return $"Встречается в дампе {OccurrenceCount} раз(а) (копия #{OccurrenceIndex} из {OccurrenceCount}): разные порты PCIe/слоты либо дублирующиеся меню (AMD CBS / AMD Overclocking / OEM). Чтобы изменение применилось гарантированно везде, нажмите «Применить ко всем» или проверьте все копии.";
+        }
+    }
+
+    public string ShowAllOccurrencesText => $"Показать все (×{OccurrenceCount})";
+    public string ApplyAllOccurrencesText => $"Применить ко всем (×{OccurrenceCount})";
+
     public string SubCategoryBadgeText => SubCategory switch
     {
         "PboCurve" => "PBO & Curve",

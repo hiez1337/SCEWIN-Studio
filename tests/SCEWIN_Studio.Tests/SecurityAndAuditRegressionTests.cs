@@ -470,4 +470,89 @@ Options	=*[00]Disabled
             if (File.Exists(tempTxt)) File.Delete(tempTxt);
         }
     }
+
+    [Fact]
+    public void Parser_AssignsOccurrenceCounts_And_ApplyToAllOccurrencesSyncsCompatibleSiblings()
+    {
+        const string dumpText = @"HIICrc32= 12345678
+
+Setup Question	= Re-Size BAR Support
+Token	=2BE7
+Offset	=188
+Width	=01
+Options	=*[00]Disabled
+         [01]Enabled
+
+Setup Question	= Global C-state Control
+Token	=12
+Offset	=24
+Width	=01
+Options	=[00]Disabled
+         *[01]Enabled
+
+Setup Question	= Global C-state Control
+Token	=2A1B
+Offset	=4D1
+Width	=01
+Options	=[00]Disabled
+         *[01]Enabled
+
+Setup Question	= Global C-state Control
+Token	=2AD8
+Offset	=617
+Width	=01
+Value	=1
+";
+        var dump = _parser.Parse(dumpText);
+        var rebar = dump.Tokens[0];
+        Assert.True(rebar.IsSingleOccurrence);
+        Assert.Equal("1×", rebar.OccurrenceBadgeText);
+
+        var c1 = dump.Tokens[1];
+        var c2 = dump.Tokens[2];
+        var c3Numeric = dump.Tokens[3];
+
+        Assert.True(c1.HasMultipleOccurrences);
+        Assert.Equal(3, c1.OccurrenceCount);
+        Assert.Equal(1, c1.OccurrenceIndex);
+        Assert.Equal("×3 (#1/3)", c1.OccurrenceBadgeText);
+        Assert.Equal(2, c2.OccurrenceIndex);
+        Assert.Equal(3, c3Numeric.OccurrenceIndex);
+
+        var tempSettings = Path.Combine(Path.GetTempPath(), $"scewin_sync_{Guid.NewGuid():N}.json");
+        try
+        {
+            using var vm = new MainViewModel(
+                _parser,
+                new ScewinDetector(),
+                new ScewinRunner(),
+                new SettingsService(tempSettings),
+                new ScewinDownloader(),
+                new LocalizationService());
+
+            vm.SetCurrentDump(dump);
+
+            // Modify first Global C-state Control to Disabled and sync to all compatible copies
+            c1.CurrentOption = c1.Options[0];
+            int updated = vm.ApplyToAllOccurrencesWithCount(c1);
+
+            // c2 (compatible Options) is updated; c3Numeric (incompatible Value) is untouched
+            Assert.Equal(1, updated);
+            Assert.Equal("Disabled", c2.CurrentDisplayValue);
+            Assert.Equal("1", c3Numeric.CurrentDisplayValue);
+            Assert.Equal(2, vm.PendingDiffs.Count);
+
+            // ShowAllOccurrences filters RawTokens to all 3 occurrences and requests navigation
+            string? navigatedTo = null;
+            vm.NavigateRequested += tab => navigatedTo = tab;
+            vm.ShowAllOccurrencesCommand.Execute(c1);
+
+            Assert.Equal("RawTokens", navigatedTo);
+            Assert.Equal(3, vm.FilteredRawTokens.Count);
+        }
+        finally
+        {
+            if (File.Exists(tempSettings)) File.Delete(tempSettings);
+        }
+    }
 }

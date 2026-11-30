@@ -20,11 +20,12 @@
                        Foreground="#FFFFFF" />
             <TextBlock Text="{Binding L10n[Mem_TimingsDesc]}"
                        FontSize="13"
-                       Margin="0,6,0,16"
+                       Margin="0,4,0,12"
+                       TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
             <!-- SubCategory Filter Pills -->
-            <WrapPanel Margin="0,0,0,10">
+            <WrapPanel Margin="0,0,0,6">
                 <Button Content="{Binding L10n[Filter_All]}"
                         Command="{Binding SetMemorySubCategoryCommand}"
                         CommandParameter="All">
@@ -140,7 +141,7 @@
             </WrapPanel>
 
             <!-- Memory Architecture Tier Filter Pills -->
-            <WrapPanel Margin="0,0,0,16">
+            <WrapPanel Margin="0,0,0,10">
                 <Button Content="Все уровни"
                         Command="{Binding SetMemoryTierFilterCommand}"
                         CommandParameter="All">
@@ -223,14 +224,21 @@
                 </Button>
             </WrapPanel>
 
-            <!-- Collapsible Architectural Details -->
-            <StackPanel Margin="0,0,0,12">
+            <!-- Collapsible Architectural Details (Side-by-side 2-column Grid saves vertical height at 1300x820 and dead space at 1920x1080) -->
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
                 <!-- TIER 2: Secondary MSI Click BIOS Tokens (Wrapped in collapsible Expander) -->
-                <Border CornerRadius="8"
+                <Border Grid.Column="0"
+                        CornerRadius="8"
                         BorderThickness="1"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        Margin="0,0,0,8">
+                        VerticalAlignment="Top">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -243,17 +251,14 @@
                     </Border.Style>
                     <Expander Header="{Binding L10n[Mem_MsiOverlayHeader], FallbackValue='⚙️ Оверлей MSI Click BIOS (числовой ввод, 0 = Auto)'}"
                               IsExpanded="False"
-                              Padding="16,10"
+                              Padding="12,6"
                               Background="Transparent"
                               BorderThickness="0">
                         <Expander.HeaderTemplate>
                             <DataTemplate>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding}"
-                                               FontWeight="SemiBold"
-                                               FontSize="13"
-                                               Foreground="#60CDFF" />
-                                    <Border Margin="12,0,0,0"
+                                <DockPanel LastChildFill="True">
+                                    <Border DockPanel.Dock="Right"
+                                            Margin="8,0,0,0"
                                             Padding="6,1"
                                             CornerRadius="4"
                                             Background="#182A38"
@@ -262,7 +267,14 @@
                                             VerticalAlignment="Center">
                                         <TextBlock Text="{Binding DataContext.L10n[Mem_MsiOverlayBadge], RelativeSource={RelativeSource AncestorType=UserControl}, FallbackValue='OEM Оверлей'}" FontSize="10" FontWeight="SemiBold" Foreground="#60CDFF" />
                                     </Border>
-                                </StackPanel>
+                                    <TextBlock Text="{Binding}"
+                                               ToolTip="{Binding}"
+                                               FontWeight="SemiBold"
+                                               FontSize="12"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"
+                                               Foreground="#60CDFF" />
+                                </DockPanel>
                             </DataTemplate>
                         </Expander.HeaderTemplate>
                         <StackPanel Margin="0,8,0,0">
@@ -281,10 +293,12 @@
                 </Border>
 
                 <!-- TIER 3: AMD Overclocking PBS Tokens (Wrapped in collapsible Expander) -->
-                <Border CornerRadius="8"
+                <Border Grid.Column="2"
+                        CornerRadius="8"
                         BorderThickness="1"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        VerticalAlignment="Top">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -297,17 +311,14 @@
                     </Border.Style>
                     <Expander Header="{Binding L10n[Mem_PbsHeader], FallbackValue='📦 Служебные дубликаты AMD Overclocking (по умолчанию Auto)'}"
                               IsExpanded="False"
-                              Padding="16,10"
+                              Padding="12,6"
                               Background="Transparent"
                               BorderThickness="0">
                         <Expander.HeaderTemplate>
                             <DataTemplate>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding}"
-                                               FontWeight="SemiBold"
-                                               FontSize="13"
-                                               Foreground="#B0B0B0" />
-                                    <Border Margin="12,0,0,0"
+                                <DockPanel LastChildFill="True">
+                                    <Border DockPanel.Dock="Right"
+                                            Margin="8,0,0,0"
                                             Padding="6,1"
                                             CornerRadius="4"
                                             Background="#2B2B2B"
@@ -316,7 +327,14 @@
                                             VerticalAlignment="Center">
                                         <TextBlock Text="{Binding DataContext.L10n[Mem_PbsBadge], RelativeSource={RelativeSource AncestorType=UserControl}, FallbackValue='AMD PBS'}" FontSize="10" FontWeight="SemiBold" Foreground="#888888" />
                                     </Border>
-                                </StackPanel>
+                                    <TextBlock Text="{Binding}"
+                                               ToolTip="{Binding}"
+                                               FontWeight="SemiBold"
+                                               FontSize="12"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"
+                                               Foreground="#B0B0B0" />
+                                </DockPanel>
                             </DataTemplate>
                         </Expander.HeaderTemplate>
                         <StackPanel Margin="0,8,0,0">
@@ -333,7 +351,7 @@
                         </StackPanel>
                     </Expander>
                 </Border>
-            </StackPanel>
+            </Grid>
         </StackPanel>
 
         <!-- Fully Virtualized ListView for Memory Tokens -->
@@ -358,7 +376,7 @@
                     <Setter Property="Background" Value="Transparent" />
                     <Setter Property="BorderThickness" Value="0" />
                     <Setter Property="Padding" Value="0" />
-                    <Setter Property="Margin" Value="0,0,0,10" />
+                    <Setter Property="Margin" Value="0,0,12,10" />
                     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
                     <Setter Property="Template">
                         <Setter.Value>

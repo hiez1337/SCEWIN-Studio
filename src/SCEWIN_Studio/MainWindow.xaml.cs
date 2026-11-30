@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _vm = new MainViewModel();
+        _vm.NavigateRequested += NavigateTo;
         DataContext = _vm;
 
         InitializeViews();
@@ -29,6 +30,8 @@ public partial class MainWindow : Window
         _views["Overclocking"] = ViewOverclocking;
         _views["Memory"] = ViewMemory;
         _views["CpuPower"] = ViewCpuPower;
+        _views["CoolingPower"] = ViewCoolingPower;
+        _views["SystemDevices"] = ViewSystemDevices;
         _views["RawTokens"] = ViewRawTokens;
         _views["ProfilesDiff"] = ViewProfilesDiff;
         _views["Settings"] = ViewSettings;
@@ -51,6 +54,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _vm.NavigateRequested -= NavigateTo;
         _vm.Dispose();
         base.OnClosed(e);
     }

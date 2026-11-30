@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace SCEWIN_Studio.Models;
@@ -18,20 +19,79 @@ public partial class DumpComparisonItem : ObservableObject
     public string Category { get; set; } = "Other";
     public string SubCategory { get; set; } = "General";
 
-    public string ValueA { get; set; } = "—";
+    public ScewinToken? TokenRefA { get; set; }
+    public ScewinToken? TokenRefB { get; set; }
+
+    [ObservableProperty]
+    private string _valueA = "—";
+
     public string TokenA { get; set; } = "—";
     public string OffsetA { get; set; } = "—";
 
-    public string ValueB { get; set; } = "—";
+    [ObservableProperty]
+    private string _valueB = "—";
+
     public string TokenB { get; set; } = "—";
     public string OffsetB { get; set; } = "—";
 
-    public ComparisonStatus Status { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEqual))]
+    [NotifyPropertyChangedFor(nameof(IsDifferent))]
+    [NotifyPropertyChangedFor(nameof(IsOnlyInA))]
+    [NotifyPropertyChangedFor(nameof(IsOnlyInB))]
+    [NotifyPropertyChangedFor(nameof(StatusBadgeText))]
+    [NotifyPropertyChangedFor(nameof(StatusBadgeTextEn))]
+    [NotifyPropertyChangedFor(nameof(StatusColor))]
+    [NotifyPropertyChangedFor(nameof(StatusBackground))]
+    [NotifyPropertyChangedFor(nameof(StatusBorderBrush))]
+    [NotifyPropertyChangedFor(nameof(ComparisonSymbol))]
+    [NotifyPropertyChangedFor(nameof(CanApplyFromB))]
+    private ComparisonStatus _status;
 
     public bool IsEqual => Status == ComparisonStatus.Equal;
     public bool IsDifferent => Status == ComparisonStatus.Different;
     public bool IsOnlyInA => Status == ComparisonStatus.OnlyInA;
     public bool IsOnlyInB => Status == ComparisonStatus.OnlyInB;
+
+    public bool CanApplyFromB => IsDifferent && TokenRefA != null && TokenRefB != null && CanTransferFromBToA(TokenRefA, TokenRefB);
+
+    public static bool CanTransferFromBToA(ScewinToken targetA, ScewinToken sourceB)
+    {
+        if (targetA == null || sourceB == null) return false;
+
+        if (targetA.HasOptions)
+        {
+            if (!sourceB.HasOptions || sourceB.CurrentOption == null) return false;
+            return FindCompatibleOption(targetA, sourceB.CurrentOption) != null;
+        }
+
+        // Target is numeric/free-value: only allow numeric source
+        return !sourceB.HasOptions && !string.IsNullOrWhiteSpace(sourceB.CurrentDisplayValue);
+    }
+
+    public static ScewinOption? FindCompatibleOption(ScewinToken targetToken, ScewinOption sourceOption)
+    {
+        if (targetToken == null || sourceOption == null || !targetToken.HasOptions) return null;
+
+        var srcText = sourceOption.DisplayText?.Trim() ?? string.Empty;
+        if (!string.IsNullOrEmpty(srcText))
+        {
+            var byText = targetToken.Options.FirstOrDefault(o =>
+                string.Equals(o.DisplayText?.Trim(), srcText, StringComparison.OrdinalIgnoreCase));
+            if (byText != null) return byText;
+        }
+
+        // Only match by ValueHex if source has no descriptive text (raw hex label)
+        var srcHex = sourceOption.ValueHex?.Trim() ?? string.Empty;
+        if (!string.IsNullOrEmpty(srcHex) &&
+            (string.IsNullOrEmpty(srcText) || string.Equals(srcText, srcHex, StringComparison.OrdinalIgnoreCase)))
+        {
+            return targetToken.Options.FirstOrDefault(o =>
+                string.Equals(o.ValueHex?.Trim(), srcHex, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return null;
+    }
 
     public string StatusBadgeText => Status switch
     {

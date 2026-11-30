@@ -45,8 +45,7 @@
                                ToolTip="{Binding Question}"
                                FontWeight="SemiBold"
                                FontSize="14"
-                               MaxWidth="380"
-                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="Wrap"
                                Foreground="{StaticResource TextFillColorPrimaryBrush}"
                                VerticalAlignment="Center" />
 
@@ -160,27 +159,124 @@
                         </Border.Style>
                         <TextBlock Text="Служебный дубликат / AMD PBS" FontSize="11" FontWeight="SemiBold" Foreground="#B0B0B0" VerticalAlignment="Center" />
                     </Border>
-                </WrapPanel>
 
-                <!-- Spoiler Toggle Button (Variant 1: Inline Chevron Expander) -->
-                <Button Style="{StaticResource FluentSpoilerHyperlinkButtonStyle}"
-                        Command="{Binding ToggleDetailsCommand}"
-                        FocusVisualStyle="{x:Null}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock FontSize="11" Foreground="#60CDFF" VerticalAlignment="Center">
+                    <!-- Single vs Multi-Occurrence Indicator Badge (1x vs xN) -->
+                    <Border Margin="8,0,0,0"
+                            Padding="6,1"
+                            CornerRadius="4"
+                            BorderThickness="1"
+                            VerticalAlignment="Center"
+                            ToolTip="{Binding OccurrenceTooltipText}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#162920" />
+                                <Setter Property="BorderBrush" Value="#25543A" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasMultipleOccurrences}" Value="True">
+                                        <Setter Property="Background" Value="#332512" />
+                                        <Setter Property="BorderBrush" Value="#7A5218" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding OccurrenceBadgeText}" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="Описание и детали ▾" />
+                                    <Setter Property="Foreground" Value="#6EE7B7" />
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsDetailsExpanded}" Value="True">
-                                            <Setter Property="Text" Value="Скрыть описание ▴" />
+                                        <DataTrigger Binding="{Binding HasMultipleOccurrences}" Value="True">
+                                            <Setter Property="Foreground" Value="#FBBF24" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-                    </StackPanel>
-                </Button>
+                    </Border>
+
+                    <!-- Inline Info Tooltip badge (keeps right-side controls cleanly aligned) -->
+                    <Border Width="20" Height="20"
+                            CornerRadius="10"
+                            Background="#242424"
+                            BorderBrush="#383838"
+                            BorderThickness="1"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center"
+                            ToolTip="{Binding InfoTooltipText}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasInfoTooltip}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="ⓘ" FontSize="10" Foreground="#9E9E9E" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </WrapPanel>
+
+                <!-- Spoiler Toggle Row + Compact Token/Offset + Multi-Occurrence Quick Actions -->
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,0">
+                    <Button Style="{StaticResource FluentSpoilerHyperlinkButtonStyle}"
+                            Command="{Binding ToggleDetailsCommand}"
+                            Margin="0,0,10,0"
+                            FocusVisualStyle="{x:Null}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock FontSize="11" Foreground="#60CDFF" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="Описание и детали ▾" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDetailsExpanded}" Value="True">
+                                                <Setter Property="Text" Value="Скрыть описание ▴" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Button>
+                    <TextBlock FontSize="10"
+                               FontFamily="Consolas"
+                               Foreground="#787878"
+                               Margin="0,1,10,0"
+                               VerticalAlignment="Center">
+                        <Run Text="0x" /><Run Text="{Binding TokenId, Mode=OneWay}" /><Run Text=" · 0x" /><Run Text="{Binding Offset, Mode=OneWay}" />
+                    </TextBlock>
+
+                    <!-- Show All Occurrences link (visible only when parameter repeats in BIOS) -->
+                    <Button Style="{StaticResource FluentSpoilerHyperlinkButtonStyle}"
+                            Command="{Binding DataContext.ShowAllOccurrencesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            CommandParameter="{Binding}"
+                            Margin="0,0,10,0"
+                            ToolTip="Открыть все копии этого параметра во вкладке «Все токены NVRAM»">
+                        <Button.Visibility>
+                            <Binding Path="HasMultipleOccurrences">
+                                <Binding.Converter>
+                                    <BooleanToVisibilityConverter />
+                                </Binding.Converter>
+                            </Binding>
+                        </Button.Visibility>
+                        <TextBlock Text="{Binding ShowAllOccurrencesText}" FontSize="11" Foreground="#FBBF24" VerticalAlignment="Center" />
+                    </Button>
+
+                    <!-- Apply current value to all compatible occurrences (1-click sync) -->
+                    <Button Style="{StaticResource FluentSpoilerHyperlinkButtonStyle}"
+                            Command="{Binding DataContext.ApplyToAllOccurrencesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            CommandParameter="{Binding}"
+                            Margin="0"
+                            ToolTip="Применить выбранное значение ко всем совместимым копиям этого параметра в BIOS">
+                        <Button.Visibility>
+                            <Binding Path="HasMultipleOccurrences">
+                                <Binding.Converter>
+                                    <BooleanToVisibilityConverter />
+                                </Binding.Converter>
+                            </Binding>
+                        </Button.Visibility>
+                        <TextBlock Text="{Binding ApplyAllOccurrencesText}" FontSize="11" FontWeight="SemiBold" Foreground="#60CDFF" VerticalAlignment="Center" />
+                    </Button>
+                </WrapPanel>
 
                 <!-- Collapsible Recessed Details Panel -->
                 <Border CornerRadius="6"
@@ -227,6 +323,26 @@
                             </TextBlock.Style>
                         </TextBlock>
 
+                        <!-- Multi-occurrence explanation banner inside expanded details -->
+                        <Border Margin="0,0,0,8"
+                                Padding="8,5"
+                                CornerRadius="4"
+                                Background="#2B2010"
+                                BorderBrush="#664A16"
+                                BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasMultipleOccurrences}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding OccurrenceTooltipText}" FontSize="11" Foreground="#FDE68A" TextWrapping="Wrap" />
+                        </Border>
+
                         <!-- Info banner if available (e.g. Bifurcation) -->
                         <Border Margin="0,0,0,8"
                                 Padding="8,5"
@@ -266,156 +382,145 @@
                 </Border>
             </StackPanel>
 
-            <!-- Column 2: Interactive Controls & Reset Button -->
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- Dropdown when options are available and not binary toggle -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding HasOptions}" Value="True" />
-                                        <Condition Binding="{Binding IsBinaryToggle}" Value="False" />
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </MultiDataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </StackPanel.Style>
-                    <ComboBox Style="{StaticResource FluentCardComboBoxStyle}"
-                              ItemsSource="{Binding Options}"
-                              SelectedItem="{Binding CurrentOption, Mode=TwoWay}"
-                              DisplayMemberPath="FormattedDisplayText"
-                              MinWidth="190"
-                              MaxWidth="280" />
-                </StackPanel>
+            <!-- Column 2: Interactive Controls & Aligned Reset Slot -->
+            <Grid Grid.Column="2" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="40" />
+                </Grid.ColumnDefinitions>
 
-                <!-- ToggleSwitch for binary (Enabled/Disabled, On/Off) options -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsBinaryToggle}" Value="True">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </StackPanel.Style>
-                    <TextBlock Text="{Binding ToggleStatusText}"
-                               FontSize="13"
-                               FontWeight="Medium"
-                               Foreground="#FFFFFF"
-                               VerticalAlignment="Center"
-                               Margin="0,0,10,0" />
-                    <ui:ToggleSwitch IsOn="{Binding IsChecked, Mode=TwoWay}"
-                                     OnContent=""
-                                     OffContent=""
-                                     VerticalAlignment="Center" />
-                </StackPanel>
-
-                <!-- Stepper Box when numeric stepper -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding HasOptions}" Value="False" />
-                                        <Condition Binding="{Binding IsNumericStepper}" Value="True" />
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </MultiDataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </StackPanel.Style>
-                    <Button Content="−"
-                            Command="{Binding DecrementNumericCommand}"
-                            Style="{StaticResource FluentStepperButtonStyle}" />
-                    <TextBox Style="{StaticResource FluentCardNumericTextBoxStyle}"
-                             Text="{Binding CustomNumericValue, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"
-                             Width="60"
-                             Margin="4,0" />
-                    <Button Content="+"
-                            Command="{Binding IncrementNumericCommand}"
-                            Style="{StaticResource FluentStepperButtonStyle}" />
-
-                    <!-- 0 = Auto badge for MSI Click BIOS overlay -->
-                    <Border Margin="8,0,0,0"
-                            Padding="6,2"
-                            CornerRadius="4"
-                            Background="#182A38"
-                            BorderBrush="#254B69"
-                            BorderThickness="1"
-                            VerticalAlignment="Center"
-                            ToolTip="0 = Auto (вступают в силу аппаратные регистры AMD CBS)">
-                        <Border.Style>
-                            <Style TargetType="Border">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <!-- Dropdown when options are available and not binary toggle -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
                                 <Setter Property="Visibility" Value="Collapsed" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsZeroAuto}" Value="True">
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding HasOptions}" Value="True" />
+                                            <Condition Binding="{Binding IsBinaryToggle}" Value="False" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <ComboBox Style="{StaticResource FluentCardComboBoxStyle}"
+                                  ItemsSource="{Binding Options}"
+                                  SelectedItem="{Binding CurrentOption, Mode=TwoWay}"
+                                  DisplayMemberPath="FormattedDisplayText"
+                                  MinWidth="175"
+                                  MaxWidth="250" />
+                    </StackPanel>
+
+                    <!-- ToggleSwitch for binary (Enabled/Disabled, On/Off) options -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsBinaryToggle}" Value="True">
                                         <Setter Property="Visibility" Value="Visible" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </Border.Style>
-                        <TextBlock Text="0 = Auto" FontSize="11" FontWeight="SemiBold" Foreground="#60CDFF" VerticalAlignment="Center" />
-                    </Border>
+                        </StackPanel.Style>
+                        <TextBlock Text="{Binding ToggleStatusText}"
+                                   FontSize="13"
+                                   FontWeight="Medium"
+                                   Foreground="#FFFFFF"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,10,0" />
+                        <ui:ToggleSwitch IsOn="{Binding IsChecked, Mode=TwoWay}"
+                                         OnContent=""
+                                         OffContent=""
+                                         Width="44"
+                                         MinWidth="0"
+                                         Padding="0"
+                                         VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <!-- Stepper Box when numeric stepper -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding HasOptions}" Value="False" />
+                                            <Condition Binding="{Binding IsNumericStepper}" Value="True" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <!-- 0 = Auto badge for MSI Click BIOS overlay (placed before stepper so stepper stays right-aligned) -->
+                        <Border Margin="0,0,8,0"
+                                Padding="6,2"
+                                CornerRadius="4"
+                                Background="#182A38"
+                                BorderBrush="#254B69"
+                                BorderThickness="1"
+                                VerticalAlignment="Center"
+                                ToolTip="0 = Auto (вступают в силу аппаратные регистры AMD CBS)">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsZeroAuto}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="0 = Auto" FontSize="11" FontWeight="SemiBold" Foreground="#60CDFF" VerticalAlignment="Center" />
+                        </Border>
+                        <Button Content="−"
+                                Command="{Binding DecrementNumericCommand}"
+                                Style="{StaticResource FluentStepperButtonStyle}" />
+                        <TextBox Style="{StaticResource FluentCardNumericTextBoxStyle}"
+                                 Text="{Binding CustomNumericValue, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"
+                                 Width="64"
+                                 Margin="4,0" />
+                        <Button Content="+"
+                                Command="{Binding IncrementNumericCommand}"
+                                Style="{StaticResource FluentStepperButtonStyle}" />
+                    </StackPanel>
+
+                    <!-- Standard text box when non-stepper free value -->
+                    <TextBox Text="{Binding CustomNumericValue, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"
+                             MinWidth="120"
+                             MaxWidth="220">
+                        <TextBox.Style>
+                            <Style TargetType="TextBox" BasedOn="{StaticResource FluentCardNumericTextBoxStyle}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding HasOptions}" Value="False" />
+                                            <Condition Binding="{Binding IsNumericStepper}" Value="False" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBox.Style>
+                    </TextBox>
                 </StackPanel>
 
-                <!-- Standard text box when non-stepper free value -->
-                <TextBox Text="{Binding CustomNumericValue, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"
-                         MinWidth="120">
-                    <TextBox.Style>
-                        <Style TargetType="TextBox" BasedOn="{StaticResource FluentCardNumericTextBoxStyle}">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                        <Condition Binding="{Binding HasOptions}" Value="False" />
-                                        <Condition Binding="{Binding IsNumericStepper}" Value="False" />
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </MultiDataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBox.Style>
-                </TextBox>
-
-                <!-- Info Tooltip button in Column 2 -->
-                <Border Width="24" Height="24"
-                        CornerRadius="12"
-                        Background="#242424"
-                        BorderBrush="#383838"
-                        BorderThickness="1"
+                <!-- Fixed-slot Reset Button (Hidden when unmodified so all controls align cleanly on the same vertical edge) -->
+                <Button Grid.Column="1"
                         Margin="8,0,0,0"
-                        VerticalAlignment="Center"
-                        ToolTip="{Binding InfoTooltipText}">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasInfoTooltip}" Value="True">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <TextBlock Text="ⓘ" FontSize="11" Foreground="#888888" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
-
-                <!-- Reset Button -->
-                <Button Margin="8,0,0,0"
                         Width="32" Height="32"
                         Padding="0"
                         ToolTip="Reset to original value"
                         Click="OnResetClicked">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource HeaderActionButtonStyle}">
-                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Setter Property="Visibility" Value="Hidden" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsModified}" Value="True">
                                     <Setter Property="Visibility" Value="Visible" />
@@ -425,7 +530,7 @@
                     </Button.Style>
                     <TextBlock Text="↺" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Button>
-            </StackPanel>
+            </Grid>
         </Grid>
     </Border>
 </UserControl>

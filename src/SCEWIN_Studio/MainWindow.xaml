@@ -30,7 +30,7 @@
               Background="Transparent">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Image Source="pack://application:,,,/SCEWIN_Studio;component/Resources/app_icon.png" Width="20" Height="20" Margin="0,0,10,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
-                <TextBlock Text="SCEWIN Studio v1.0 — UEFI NVRAM Configurator"
+                <TextBlock Text="SCEWIN Studio v2.1 — UEFI NVRAM Configurator"
                            FontWeight="SemiBold"
                            FontSize="12"
                            Foreground="#D4D4D4"
@@ -176,9 +176,20 @@
                             Style="{StaticResource HeaderActionButtonStyle}"
                             ToolTip="Switch Language (RU / EN)"
                             Height="30"
-                            Padding="6,0"
+                            Padding="8,0"
                             Margin="0,0,6,0">
-                        <TextBlock Text="{Binding L10n.CurrentLanguage, FallbackValue='ru-RU'}" FontSize="10" FontWeight="SemiBold" />
+                        <TextBlock FontSize="11" FontWeight="SemiBold">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="EN" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding L10n.IsRussian}" Value="True">
+                                            <Setter Property="Text" Value="RU" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </Button>
 
                     <!-- Admin Status Badge -->
@@ -281,6 +292,16 @@
                             <ui:FontIcon Glyph="&#xE950;" />
                         </ui:NavigationViewItem.Icon>
                     </ui:NavigationViewItem>
+                    <ui:NavigationViewItem AutomationProperties.AutomationId="Nav_CoolingPower" Content="{Binding L10n[Nav_CoolingPower]}" Tag="CoolingPower">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:FontIcon Glyph="&#xE945;" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
+                    <ui:NavigationViewItem AutomationProperties.AutomationId="Nav_SystemDevices" Content="{Binding L10n[Nav_SystemDevices]}" Tag="SystemDevices">
+                        <ui:NavigationViewItem.Icon>
+                            <ui:FontIcon Glyph="&#xE88E;" />
+                        </ui:NavigationViewItem.Icon>
+                    </ui:NavigationViewItem>
                     <ui:NavigationViewItem AutomationProperties.AutomationId="Nav_RawTokens" Content="{Binding L10n[Nav_RawTokens]}" Tag="RawTokens">
                         <ui:NavigationViewItem.Icon>
                             <ui:FontIcon Glyph="&#xE8A5;" />
@@ -308,6 +329,8 @@
                     <views:OverclockingView x:Name="ViewOverclocking" Visibility="Collapsed" />
                     <views:MemoryView x:Name="ViewMemory" Visibility="Collapsed" />
                     <views:CpuPowerView x:Name="ViewCpuPower" Visibility="Collapsed" />
+                    <views:CoolingPowerView x:Name="ViewCoolingPower" Visibility="Collapsed" />
+                    <views:SystemDevicesView x:Name="ViewSystemDevices" Visibility="Collapsed" />
                     <views:RawTokensView x:Name="ViewRawTokens" Visibility="Collapsed" />
                     <views:ProfilesDiffView x:Name="ViewProfilesDiff" Visibility="Collapsed" />
                     <views:SettingsView x:Name="ViewSettings" Visibility="Collapsed" />

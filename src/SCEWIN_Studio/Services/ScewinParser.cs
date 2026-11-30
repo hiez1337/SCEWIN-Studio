@@ -197,7 +197,49 @@ public class ScewinParser : IScewinParser
             dump.Tokens.Add(currentToken);
         }
 
+        AssignOccurrenceMetadata(dump.Tokens);
+
         return dump;
+    }
+
+    private static readonly Regex CollapseSpacesRegex = new(@"\s+", RegexOptions.Compiled);
+
+    private static void AssignOccurrenceMetadata(List<ScewinToken> tokens)
+    {
+        if (tokens.Count == 0) return;
+
+        var groups = new Dictionary<string, List<ScewinToken>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var token in tokens)
+        {
+            var raw = token.Question?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(raw))
+            {
+                token.OccurrenceIndex = 1;
+                token.OccurrenceCount = 1;
+                continue;
+            }
+
+            var key = raw.IndexOf("  ", StringComparison.Ordinal) >= 0 || raw.IndexOf('\t') >= 0
+                ? CollapseSpacesRegex.Replace(raw, " ")
+                : raw;
+
+            if (!groups.TryGetValue(key, out var list))
+            {
+                list = new List<ScewinToken>(1);
+                groups[key] = list;
+            }
+            list.Add(token);
+        }
+
+        foreach (var list in groups.Values)
+        {
+            int count = list.Count;
+            for (int i = 0; i < count; i++)
+            {
+                list[i].OccurrenceIndex = i + 1;
+                list[i].OccurrenceCount = count;
+            }
+        }
     }
 
     private void ParseAndAddOption(ScewinToken token, string lineContent, string rawLine)
@@ -319,7 +361,7 @@ public class ScewinParser : IScewinParser
         "tRRD_S", "tRRD_L", "tWTRS", "tWTRL", "tWTR_S", "tWTR_L", "tWR",
         "tRDRD_SC", "tRDRD_SD", "tRDRD_DD", "tRDRD_SCL",
         "tWRWR_SC", "tWRWR_SD", "tWRWR_DD", "tWRWR_SCL", "tRDWR", "tWRRD",
-        "tRFC", "tRFC1", "tRFC2", "tRFC4", "tCWL", "tCKE", "tREFI", "Cmd2T", "Gear Down Mode", "Power Down Enable"
+        "tRFC", "tRFC1", "tRFC2", "tRFC4", "tCWL", "tCKE", "tREFI", "tRTP", "Trtp", "Cmd2T", "Gear Down Mode", "Power Down Enable"
     };
 
     public static bool IsMemoryTimingQuestion(string question)
@@ -340,8 +382,8 @@ public class ScewinParser : IScewinParser
             q.StartsWith("tfaw") || q.StartsWith("twtr") || q.StartsWith("twr") || 
             q.StartsWith("trfc") || q.StartsWith("trdrd") || q.StartsWith("twrwr") || 
             q.StartsWith("trdwr") || q.StartsWith("twrrd") || q.StartsWith("tcwl") ||
-            q.StartsWith("tcke") || q.StartsWith("procodt") || q.StartsWith("rttnom") ||
-            q.StartsWith("rttwr") || q.StartsWith("rttpark"))
+            q.StartsWith("tcke") || q.StartsWith("trtp") || q.StartsWith("procodt") ||
+            q.StartsWith("rttnom") || q.StartsWith("rttwr") || q.StartsWith("rttpark"))
         {
             return true;
         }
@@ -454,45 +496,57 @@ public class ScewinParser : IScewinParser
         var q = (question + " " + help).ToLowerInvariant();
         var qName = question.Trim().ToLowerInvariant();
 
-        // 1. Boot & Security (Fast Boot, Secure Boot, TPM, SATA/RAID)
+        // 1. Boot, Storage & Security (Fast Boot, Secure Boot, TPM, IOMMU, DMA Protection, SATA/NVMe/RAID)
         // Must NEVER leak into CPU Frequency or Overclocking
         if (q.Contains("fast boot") || q.Contains("boot mode") || q.Contains("boot option") ||
             q.Contains("csm support") || q.Contains("launch csm") || q.Contains("quiet boot") ||
             q.Contains("post delay") || q.Contains("numlock") || q.Contains("ftpm") ||
             q.Contains("security device") || q.Contains("trusted computing") || q.Contains("secure boot") ||
-            q.Contains("chassis intrusion") || q.Contains("sata mode") || q.Contains("nvme raid") ||
-            q.Contains("raidxpert") || q.Contains("sata controller") || q.Contains("ahci"))
+            q.Contains("chassis intrusion") || q.Contains("iommu") || q.Contains("dma protection") ||
+            q.Contains("dmar support") || q.Contains("sata mode") || q.Contains("nvme raid") ||
+            q.Contains("raidxpert") || q.Contains("sata controller") || q.Contains("ahci") ||
+            q.Contains("sata") || q.Contains("devsleep") || q.Contains("nvme"))
         {
             return "BootSecurity";
         }
 
-        // 2. Peripherals (Thunderbolt, USB, Network, Audio, RGB)
+        // 2. Peripherals (Thunderbolt, USB, Network, Audio, RGB, I2C, UART)
         // Must NEVER leak into Fans / Power (even if help string says "Wake Up Command" or "Power")
         if (q.Contains("thunderbolt") || q.Contains("usb") || q.Contains("xhci") || q.Contains("ehci") ||
             q.Contains("type-c") || q.Contains("wlan") || q.Contains("wifi") || q.Contains("wi-fi") ||
             q.Contains("bluetooth") || q.Contains("audio") || q.Contains("azalia") || q.Contains("rgb") ||
-            q.Contains("mystic light") || q.Contains("pldr") ||
+            q.Contains("mystic light") || q.Contains("pldr") || q.Contains("i2c ") || q.Contains("uart ") ||
+            q.Contains("serial port") ||
             Regex.IsMatch(q, @"\blan\b", RegexOptions.IgnoreCase))
         {
             return "Peripherals";
         }
 
-        // 3. PCIe & Bus Subsystem (ASPM, Bifurcation, Lanes, ReBAR)
+        // 3. PCIe & Bus Subsystem (ASPM, Bifurcation, Lanes, ReBAR, Root Ports, xGMI, D3Cold)
         if (q.Contains("aspm") || q.Contains("bifurcation") || q.Contains("pcie") || q.Contains("pci express") ||
-            q.Contains("peg ") || q.Contains("link state") || q.Contains("l0s") || q.Contains("l1 entry") ||
-            q.Contains("link width") || q.Contains("re-size bar") || q.Contains("resize bar") || q.Contains("rebar") ||
-            q.Contains("above 4g") || q.Contains("smart access memory") || q.Contains("primary video") || q.Contains("discrete gpu"))
+            q.Contains("pci_e") || q.Contains("peg ") || q.Contains("link state") || q.Contains("l0s") ||
+            q.Contains("l1 entry") || q.Contains("link width") || q.Contains("re-size bar") ||
+            q.Contains("resize bar") || q.Contains("rebar") || q.Contains("above 4g") ||
+            q.Contains("smart access memory") || q.Contains("primary video") || q.Contains("discrete gpu") ||
+            q.Contains("root port") || q.Contains("data link feature") || q.Contains("chipset gen switch") ||
+            q.Contains("m2_2 switch") || q.Contains("xgmi") || q.Contains("d3cold"))
         {
             return "ASPM";
         }
 
-        // 4. DRAM & Memory (Timings, Voltages, Resistances, Frequencies)
+        // 4. DRAM & Memory (Timings, Voltages, Resistances, Drive Strengths, Training, Frequencies)
         // Must NEVER leak into CPU Overclocking!
         if (IsMemoryTimingQuestion(question) ||
             q.Contains("dram") || q.Contains("memory") || q.Contains("cas latency") ||
             q.Contains("procodt") || q.Contains("rttnom") || q.Contains("rttwr") || q.Contains("rttpark") ||
-            q.Contains("csodt") || q.Contains("cad bus") || q.Contains("gear down mode") ||
-            q.Contains("power down enable") || q.Contains("cmd2t") || q.Contains("command rate") ||
+            q.Contains("csodt") || q.Contains("cad bus") || q.Contains("drvstren") ||
+            q.Contains("gear down mode") || q.Contains("power down enable") ||
+            q.Contains("cmd2t") || q.Contains("command rate") ||
+            q.Contains("bankgroupswap") || q.Contains("tsme") ||
+            q.Contains("dfe read training") || q.Contains("ffe write training") ||
+            q.Contains("data bus configuration") || q.Contains("dfi mrl") ||
+            q.Contains("mr6vref") || q.Contains("vref training") || q.Contains("pmu pattern") ||
+            q.Contains("ardptrinitval") ||
             q.Contains("fclk") || q.Contains("infinity fabric") || q.Contains("uclk") || q.Contains("mclk") ||
             q.Contains("a-xmp") || q.Contains("expo") || q.Contains("vddio") || q.Contains("vddp") ||
             q.Contains("soc voltage") || q.Contains("dram voltage") || q.Contains("vddcr_soc") ||
@@ -501,29 +555,41 @@ public class ScewinParser : IScewinParser
             return "Memory";
         }
 
-        // 5. Cooling & Fans (Fan profiles, thermal throttling, VRM switching)
-        if (q.Contains("fan ") || q.Contains("fan mode") || q.Contains("fan control") || q.Contains("fan curve") ||
+        // 5. Cooling, Fans & VRM (Fan profiles, thermal throttling, VRM switching, Loadline Calibration)
+        if (q.Contains("fan ") || q.Contains("fan1") || q.Contains("fan2") || q.Contains("fan3") ||
+            q.Contains("fan4") || q.Contains("fan mode") || q.Contains("fan control") || q.Contains("fan curve") ||
             q.Contains("fan step") || q.Contains("system fan") || q.Contains("cpu fan") || q.Contains("pump fan") ||
             q.Contains("smart fan") || q.Contains("tjmax") || q.Contains("thermal throttle") ||
-            q.Contains("temperature source") || q.Contains("vrm switching") || q.Contains("vrm spread"))
+            q.Contains("temperature source") || q.Contains("tskin") ||
+            q.Contains("vrm switching") || q.Contains("vrm spread") || q.Contains("loadline calibration"))
         {
             return "CoolingPower";
         }
 
-        // 6. CPU Overclocking & PBO
+        // 6. CPU Overclocking, Voltages & PBO
         if (q.Contains("pbo") || q.Contains("precision boost") || q.Contains("curve optimizer") ||
             q.Contains("scalar") || q.Contains("ppt limit") || q.Contains("tdc limit") ||
-            q.Contains("edc limit") || q.Contains("boost clock") || q.Contains("cpu ratio") ||
-            q.Contains("core ratio") || q.Contains("vcore"))
+            q.Contains("edc limit") || q.Contains("package power limit") || q.Contains("sustained powerlimit") ||
+            q.Contains("stapm") || q.Contains("smartshift") ||
+            q.Contains("boost clock") || q.Contains("cpu ratio") || q.Contains("core ratio") ||
+            q.Contains("ccx0 ratio") || q.Contains("ccx1 ratio") || q.Contains("ccx ratio") ||
+            q.Contains("vcore") || q.Contains("cpu core voltage") || q.Contains("cpu offset voltage") ||
+            q.Contains("cpu offset mode") || q.Contains("max voltage offset") ||
+            q.Contains("gfx clock frequency") || q.Contains("gfx voltage") || q.Contains("ln2 mode") ||
+            q.Contains("vdd full scale") || q.Contains("vdd telemetry") ||
+            q.Contains("soc full scale") || q.Contains("soc telemetry") || q.Contains("vdd_soc current"))
         {
             return "Overclocking";
         }
 
-        // 7. CPU Power & Sleep States (C-States, CPPC, CPB, SMT, Topology)
+        // 7. CPU Power, Sleep States & Topology (C-States, CPPC, CPB, SMT, Core Control, NUMA, LCLK)
         if (q.Contains("c-state") || q.Contains("cstate") || q.Contains("global c-state") ||
             q.Contains("df c-state") || q.Contains("cpb") || q.Contains("core performance boost") ||
             q.Contains("pss") || q.Contains("cool'n'quiet") || q.Contains("smt") || q.Contains("svm") ||
             q.Contains("cppc") || q.Contains("downcore") || q.Contains("ccd control") ||
+            q.Contains("core control") || q.Contains("numa nodes") || q.Contains("opcache") ||
+            q.Contains("lclk dpm") || q.Contains("lclk frequency") || q.Contains("modern standby") ||
+            q.Contains("epp max") || q.Contains("epp min") || q.Contains("perf limit") ||
             q.Contains("processor cores") || q.Contains("power supply idle"))
         {
             return "CpuPower";
@@ -557,9 +623,12 @@ public class ScewinParser : IScewinParser
                 return "TertiaryTimings";
             }
 
-            // Terminations & GDM: ProcODT, Rtt, CAD Bus, GDM, PDE, Cmd2T, tRFC, tREFI
+            // Terminations, Drive Strengths, Training & GDM: ProcODT, Rtt, CAD Bus, GDM, PDE, Cmd2T, tRFC, tREFI, BGS, TSME
             if (q.Contains("procodt") || q.Contains("rttnom") || q.Contains("rttwr") ||
                 q.Contains("rttpark") || q.Contains("csodt") || q.Contains("cad bus") ||
+                q.Contains("drvstren") || q.Contains("bankgroupswap") || q.Contains("tsme") ||
+                q.Contains("training") || q.Contains("data bus") || q.Contains("mr6vref") ||
+                q.Contains("dfi mrl") || q.Contains("pmu pattern") || q.Contains("ardptr") ||
                 q.Contains("gear down mode") || q.Contains("power down enable") ||
                 q.Contains("cmd2t") || q.Contains("command rate") || q.Contains("trfc") ||
                 q.Contains("trefi") || q.Contains("tcke") || q.Contains("drv"))
@@ -569,7 +638,8 @@ public class ScewinParser : IScewinParser
 
             // Secondary Timings: tFAW, tRRD, tWTR, tWR, tCWL, tRTP
             if (q.Contains("tfaw") || q.Contains("trrd") || q.Contains("twtr") ||
-                qName.StartsWith("twr") || Regex.IsMatch(q, @"\btwr\b") || q.Contains("tcwl") || q.Contains("trtp") ||
+                qName.StartsWith("twr") || Regex.IsMatch(q, @"\btwr\b") || q.Contains("tcwl") ||
+                qName.StartsWith("trtp") || q.Contains("trtp") ||
                 q.Contains("write recovery") || q.Contains("four activate"))
             {
                 return "SecondaryTimings";
@@ -607,9 +677,10 @@ public class ScewinParser : IScewinParser
                 return "ReBar";
             }
 
-            // Bifurcation & Speed: Bifurcation, Lanes configuration, Link speed, Gen1..5
+            // Bifurcation & Speed: Bifurcation, Lanes configuration, Link speed, Gen1..5, Gen Switch, xGMI
             if (q.Contains("bifurcation") || q.Contains("lanes configuration") ||
-                q.Contains("link speed") || q.Contains("pcie speed") ||
+                q.Contains("link speed") || q.Contains("pcie speed") || q.Contains("gen switch") ||
+                q.Contains("m2_2 switch") || q.Contains("pcie 4x") || q.Contains("xgmi") ||
                 q.Contains("gen1") || q.Contains("gen2") || q.Contains("gen3") ||
                 q.Contains("gen4") || q.Contains("gen5") || q.Contains("link width") ||
                 q.Contains("chipset link"))
@@ -630,38 +701,46 @@ public class ScewinParser : IScewinParser
         // 3. CPU Overclocking & CPU Power Subcategories
         if (category == "Overclocking" || category == "CpuPower")
         {
-            // PBO Limits: PPT, TDC, EDC, Platform Power
+            // PBO Limits & Power/Current Telemetry: PPT, TDC, EDC, Platform Power, STAPM, SmartShift
             if (q.Contains("ppt limit") || q.Contains("tdc limit") || q.Contains("edc limit") ||
-                q.Contains("power limit") || q.Contains("package power") || q.Contains("platform power"))
+                q.Contains("power limit") || q.Contains("powerlimit") || q.Contains("package power") ||
+                q.Contains("platform power") || q.Contains("stapm") || q.Contains("smartshift") ||
+                q.Contains("full scale") || q.Contains("telemetry") || q.Contains("vdd_soc current"))
             {
                 return "PboLimits";
             }
 
-            // PBO & Curve Optimizer: Curve Optimizer, PBO, Boost clock override, Scalar, CPB
+            // CPU Power States: Modern Standby, C-States, DF C-States, CPPC, PSS, Cool'n'Quiet, LCLK, EPP
+            // Checked before CpuTopology so "S3/Modern Standby Support" is not misrouted by help text.
+            if (q.Contains("modern standby") || qName.StartsWith("s3/") ||
+                q.Contains("c-state") || q.Contains("cstate") || q.Contains("df c-state") ||
+                q.Contains("global c-state") || q.Contains("cppc") || q.Contains("preferred cores") ||
+                q.Contains("pss") || q.Contains("cool'n'quiet") || q.Contains("idle control") ||
+                q.Contains("power supply idle") || q.Contains("core c6") ||
+                q.Contains("lclk") || q.Contains("epp max") || q.Contains("epp min") || q.Contains("perf limit"))
+            {
+                return "CpuPowerStates";
+            }
+
+            // PBO, Curve Optimizer, Ratios & Core Voltages
             if (q.Contains("curve optimizer") || q.Contains("pbo") || q.Contains("precision boost") ||
                 q.Contains("boost clock") || q.Contains("scalar") || q.Contains("cpb") ||
                 q.Contains("core performance boost") || q.Contains("max boost") ||
-                q.Contains("cpu ratio") || q.Contains("core ratio") || q.Contains("vcore"))
+                q.Contains("cpu ratio") || q.Contains("core ratio") || q.Contains("ccx") ||
+                q.Contains("vcore") || q.Contains("cpu core voltage") || q.Contains("cpu offset") ||
+                q.Contains("max voltage offset") || q.Contains("gfx clock") || q.Contains("gfx voltage") ||
+                q.Contains("ln2 mode"))
             {
                 return "PboCurve";
             }
 
-            // CPU Topology: SMT, CCD Control, Core Control, Downcore, Virtualization / SVM
+            // CPU Topology: SMT, CCD Control, Core Control, Downcore, NUMA, Opcache, Virtualization / SVM
             if (q.Contains("smt") || q.Contains("simultaneous multithreading") ||
-                q.Contains("ccd control") || q.Contains("core control") ||
-                q.Contains("downcore") || q.Contains("active processor cores") ||
+                q.Contains("ccd control") || q.Contains("core control") || q.Contains("numa") ||
+                q.Contains("opcache") || q.Contains("downcore") || q.Contains("active processor cores") ||
                 q.Contains("svm") || q.Contains("virtualization") || q.Contains("nx bit"))
             {
                 return "CpuTopology";
-            }
-
-            // CPU Power States: C-States, DF C-States, CPPC, PSS, Cool'n'Quiet, Power supply idle
-            if (q.Contains("c-state") || q.Contains("cstate") || q.Contains("df c-state") ||
-                q.Contains("global c-state") || q.Contains("cppc") || q.Contains("preferred cores") ||
-                q.Contains("pss") || q.Contains("cool'n'quiet") || q.Contains("idle control") ||
-                q.Contains("power supply idle") || q.Contains("core c6"))
-            {
-                return "CpuPowerStates";
             }
 
             return category == "Overclocking" ? "PboCurve" : "CpuPowerStates";
@@ -671,13 +750,13 @@ public class ScewinParser : IScewinParser
         if (category == "CoolingPower")
         {
             if (q.Contains("thermal") || q.Contains("tjmax") || q.Contains("throttle") ||
-                q.Contains("temperature source"))
+                q.Contains("temperature source") || q.Contains("tskin"))
             {
                 return "ThermalLimits";
             }
 
-            if (q.Contains("vrm") || q.Contains("switching frequency") || q.Contains("phase") ||
-                q.Contains("spread spectrum"))
+            if (q.Contains("vrm") || q.Contains("loadline") || q.Contains("switching frequency") ||
+                q.Contains("phase") || q.Contains("spread spectrum"))
             {
                 return "VrmPower";
             }
@@ -689,7 +768,8 @@ public class ScewinParser : IScewinParser
         if (category == "Peripherals")
         {
             if (q.Contains("usb") || q.Contains("thunderbolt") || q.Contains("xhci") ||
-                q.Contains("ehci") || q.Contains("type-c"))
+                q.Contains("ehci") || q.Contains("type-c") || q.Contains("i2c ") ||
+                q.Contains("uart ") || q.Contains("serial port"))
             {
                 return "UsbThunderbolt";
             }
@@ -714,13 +794,14 @@ public class ScewinParser : IScewinParser
         if (category == "BootSecurity")
         {
             if (q.Contains("ftpm") || q.Contains("security device") || q.Contains("trusted computing") ||
-                q.Contains("secure boot") || q.Contains("chassis intrusion") || q.Contains("tpm"))
+                q.Contains("secure boot") || q.Contains("chassis intrusion") || q.Contains("tpm") ||
+                q.Contains("iommu") || q.Contains("dma protection") || q.Contains("dmar"))
             {
                 return "SecurityTpm";
             }
 
             if (q.Contains("sata") || q.Contains("ahci") || q.Contains("raid") ||
-                q.Contains("nvme raid") || q.Contains("raidxpert"))
+                q.Contains("nvme") || q.Contains("raidxpert") || q.Contains("devsleep"))
             {
                 return "StorageRaid";
             }

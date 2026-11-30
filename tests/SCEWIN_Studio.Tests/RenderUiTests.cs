@@ -40,23 +40,31 @@ public class RenderUiTests
         {
             if (_dispatcher == null)
             {
-                var readyEvent = new ManualResetEventSlim(false);
-                _staThread = new Thread(() =>
+                if (Application.Current != null)
                 {
-                    if (Application.Current == null)
+                    _dispatcher = Application.Current.Dispatcher;
+                }
+                else
+                {
+                    var readyEvent = new ManualResetEventSlim(false);
+                    _staThread = new Thread(() =>
                     {
-                        var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-                        app.InitializeComponent();
-                    }
-                    ThemeManager.Current.ApplicationTheme = ApplicationTheme.Dark;
-                    _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
-                    readyEvent.Set();
-                    System.Windows.Threading.Dispatcher.Run();
-                });
-                _staThread.SetApartmentState(ApartmentState.STA);
-                _staThread.IsBackground = true;
-                _staThread.Start();
-                readyEvent.Wait();
+                        if (Application.Current == null)
+                        {
+                            var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                            app.InitializeComponent();
+                        }
+                        ThemeManager.Current.ApplicationTheme = ApplicationTheme.Dark;
+                        _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+                        readyEvent.Set();
+                        System.Windows.Threading.Dispatcher.Run();
+                    });
+                    _staThread.SetApartmentState(ApartmentState.STA);
+                    _staThread.IsBackground = true;
+                    _staThread.Start();
+                    readyEvent.Wait();
+                    readyEvent.Dispose();
+                }
             }
         }
 

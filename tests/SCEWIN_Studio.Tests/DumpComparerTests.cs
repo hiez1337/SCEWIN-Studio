@@ -288,4 +288,170 @@ Options	=*[00]Disabled
         Assert.Equal(dump, vm.ComparisonDumpA);
         Assert.Contains("my_b550_dump.txt", vm.ComparisonDumpAInfo);
     }
+
+    [Fact]
+    public void Compare_DuplicateQuestions_MatchesByTokenIdAndOffsetBeforePositionalFallback()
+    {
+        // Dump A has 2 ASPM Mode Control tokens; Dump B inserts a NEW port BEFORE the original 2
+        const string dumpA = @"Setup Question	= ASPM Mode Control
+Help String	= Root Port 1 ASPM
+Token	=10
+Offset	=20
+Width	=01
+Options	=*[00]Disabled
+         [01]L1
+
+Setup Question	= ASPM Mode Control
+Help String	= Root Port 2 ASPM
+Token	=11
+Offset	=21
+Width	=01
+Options	=[00]Disabled
+         *[01]L1
+";
+        const string dumpB = @"Setup Question	= ASPM Mode Control
+Help String	= Newly Added Root Port 0 ASPM
+Token	=09
+Offset	=19
+Width	=01
+Options	=[00]Disabled
+         *[01]L1
+
+Setup Question	= ASPM Mode Control
+Help String	= Root Port 1 ASPM
+Token	=10
+Offset	=20
+Width	=01
+Options	=*[00]Disabled
+         [01]L1
+
+Setup Question	= ASPM Mode Control
+Help String	= Root Port 2 ASPM
+Token	=11
+Offset	=21
+Width	=01
+Options	=[00]Disabled
+         *[01]L1
+";
+
+        var results = _comparer.Compare(_parser.Parse(dumpA), _parser.Parse(dumpB));
+
+        Assert.Equal(3, results.Count);
+        // Zero false differences: Token 10/20 and Token 11/21 match exactly; Token 09/19 is OnlyInB!
+        Assert.Equal(0, results.Count(r => r.IsDifferent));
+        Assert.Equal(2, results.Count(r => r.IsEqual));
+        var onlyB = Assert.Single(results, r => r.IsOnlyInB);
+        Assert.Equal("09", onlyB.TokenB);
+    }
+
+    [Fact]
+    public void Compare_DifferentOptionLabelsWithSameValueHex_AreNotEqual()
+    {
+        const string dumpA = @"Setup Question	= ASPM Support
+Token	=10
+Offset	=20
+Width	=01
+Options	=*[00]Auto
+         [01]Disabled
+";
+        const string dumpB = @"Setup Question	= ASPM Support
+Token	=10
+Offset	=20
+Width	=01
+Options	=*[00]Disabled
+         [01]Auto
+";
+
+        var results = _comparer.Compare(_parser.Parse(dumpA), _parser.Parse(dumpB));
+        var item = Assert.Single(results);
+
+        Assert.Equal(ComparisonStatus.Different, item.Status);
+        Assert.Equal("Auto", item.ValueA);
+        Assert.Equal("Disabled", item.ValueB);
+    }
+
+    [Fact]
+    public void Compare_ApplyFromB_TransfersCompatibleValueAndAddsPendingDiff()
+    {
+        var tempSettings = Path.Combine(Path.GetTempPath(), $"scewin_cmp_{Guid.NewGuid():N}.json");
+        try
+        {
+            using var vm = new MainViewModel(
+                _parser,
+                new ScewinDetector(),
+                new ScewinRunner(),
+                new SettingsService(tempSettings),
+                new ScewinDownloader(),
+                new LocalizationService(),
+                _comparer);
+
+            var dumpA = _parser.Parse(SampleDumpA, "my_dump.txt");
+            var dumpB = _parser.Parse(SampleDumpB, "friend_dump.txt");
+
+            vm.SetCurrentDump(dumpA);
+            vm.ComparisonDumpB = dumpB;
+            vm.ComparisonDumpBPath = "friend_dump.txt";
+            Assert.Contains("friend_dump.txt", vm.ComparisonDumpBInfo);
+
+            vm.RunComparisonCommand.Execute(null);
+            Assert.Equal(1, vm.DifferentCount);
+
+            var diffItem = vm.AllComparisonItems.Single(i => i.IsDifferent);
+            Assert.True(diffItem.CanApplyFromB);
+
+            vm.ApplyComparisonValueFromBCommand.Execute(diffItem);
+
+            Assert.Equal(ComparisonStatus.Equal, diffItem.Status);
+            Assert.Equal("Disabled", diffItem.ValueA);
+            Assert.Equal(0, vm.DifferentCount);
+            Assert.Equal(2, vm.EqualCount);
+            Assert.Single(vm.PendingDiffs);
+            Assert.Equal("LAN Power Enable", vm.PendingDiffs[0].Question);
+            Assert.Equal("Disabled", vm.PendingDiffs[0].NewValue);
+        }
+        finally
+        {
+            if (File.Exists(tempSettings)) File.Delete(tempSettings);
+        }
+    }
+
+    [Fact]
+    public void MainViewModel_SwapDumps_And_ClearStaleResults_WorkCorrectly()
+    {
+        var tempSettings = Path.Combine(Path.GetTempPath(), $"scewin_swap_{Guid.NewGuid():N}.json");
+        try
+        {
+            using var vm = new MainViewModel(
+                _parser,
+                new ScewinDetector(),
+                new ScewinRunner(),
+                new SettingsService(tempSettings),
+                new ScewinDownloader(),
+                new LocalizationService(),
+                _comparer);
+
+            var dumpA = _parser.Parse(SampleDumpA, "dumpA.txt");
+            var dumpB = _parser.Parse(SampleDumpB, "dumpB.txt");
+
+            vm.ComparisonDumpA = dumpA;
+            vm.ComparisonDumpB = dumpB;
+            vm.RunComparisonCommand.Execute(null);
+            Assert.True(vm.HasComparisonResults);
+
+            // Swapping dumps flips A <-> B and re-runs comparison
+            vm.SwapComparisonDumpsCommand.Execute(null);
+            Assert.Same(dumpB, vm.ComparisonDumpA);
+            Assert.Same(dumpA, vm.ComparisonDumpB);
+            Assert.True(vm.HasComparisonResults);
+
+            // Replacing Dump B clears stale results until RunComparison is invoked
+            vm.ComparisonDumpB = _parser.Parse(SampleDumpA, "dumpA_copy.txt");
+            Assert.False(vm.HasComparisonResults);
+            Assert.Empty(vm.AllComparisonItems);
+        }
+        finally
+        {
+            if (File.Exists(tempSettings)) File.Delete(tempSettings);
+        }
+    }
 }

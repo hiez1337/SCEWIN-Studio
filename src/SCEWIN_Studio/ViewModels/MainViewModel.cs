@@ -34,6 +34,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public ILocalizationService L10n { get; }
 
+    public event Action<string>? NavigateRequested;
+
     [ObservableProperty]
     private ScewinDump? _currentDump;
 
@@ -120,14 +122,35 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnComparisonDumpAChanged(ScewinDump? value)
     {
+        ClearComparisonResults();
         UpdateComparisonDumpAInfo();
         OnPropertyChanged(nameof(CanRunComparison));
     }
 
+    partial void OnComparisonDumpAPathChanged(string value) => UpdateComparisonDumpAInfo();
+
     partial void OnComparisonDumpBChanged(ScewinDump? value)
     {
+        ClearComparisonResults();
         UpdateComparisonDumpBInfo();
         OnPropertyChanged(nameof(CanRunComparison));
+    }
+
+    partial void OnComparisonDumpBPathChanged(string value) => UpdateComparisonDumpBInfo();
+
+    private void ClearComparisonResults()
+    {
+        if (TotalComparedCount == 0 && AllComparisonItems.Count == 0 && FilteredComparisonItems.Count == 0)
+            return;
+
+        TotalComparedCount = 0;
+        DifferentCount = 0;
+        EqualCount = 0;
+        OnlyInACount = 0;
+        OnlyInBCount = 0;
+        AllComparisonItems.ReplaceRange(Array.Empty<DumpComparisonItem>());
+        FilteredComparisonItems.ReplaceRange(Array.Empty<DumpComparisonItem>());
+        OnPropertyChanged(nameof(HasComparisonResults));
     }
 
     partial void OnComparisonFilterChanged(string value) => UpdateComparisonFilter(immediate: true);
@@ -140,12 +163,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         UpdateMotherboardSummary();
     }
 
+    private DetectionResult? _lastDetectionResult;
+
     partial void OnScewinPathChanged(string value)
     {
         if (_isApplyingDetectionResult) return;
 
         if (string.IsNullOrWhiteSpace(value))
         {
+            _lastDetectionResult = null;
             IsScewinReady = false;
             IsDriversReady = false;
             ScewinDetails = string.Empty;
@@ -153,14 +179,35 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var res = _detector.ValidatePath(value);
+        _lastDetectionResult = res;
         IsScewinReady = res.Found;
         IsDriversReady = res.DriversReady;
-        ScewinDetails = res.Found ? $"{res.Details} ({res.Version})" : res.Details;
+        ScewinDetails = FormatScewinDetails(res);
         if (res.Found)
         {
             _settingsService.Settings.ScewinExePath = res.ExePath;
             _settingsService.Save();
         }
+    }
+
+    private string FormatScewinDetails(DetectionResult res)
+    {
+        if (!res.Found)
+        {
+            return L10n.IsRussian ? "Файл SCEWIN_64.exe не найден или недопустим" : res.Details;
+        }
+
+        var statusText = res.DriversReady
+            ? L10n["Status_DriversReady"]
+            : L10n["Status_DriversMissing"];
+
+        if (!string.IsNullOrWhiteSpace(res.Version) &&
+            !string.Equals(res.Version, "Unknown", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{statusText} (v{res.Version})";
+        }
+
+        return statusText;
     }
 
     partial void OnNavSearchQueryChanged(string value)
@@ -177,6 +224,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public ObservableRangeCollection<ScewinToken> PbsDuplicateMemoryTokens { get; } = new();
     public ObservableRangeCollection<ScewinToken> GeneralMemoryTokens { get; } = new();
     public ObservableRangeCollection<ScewinToken> CpuTokens { get; } = new();
+    public ObservableRangeCollection<ScewinToken> CoolingPowerTokens { get; } = new();
+    public ObservableRangeCollection<ScewinToken> SystemDevicesTokens { get; } = new();
     public ObservableRangeCollection<ScewinToken> AllTokens { get; } = new();
     public ObservableRangeCollection<ScewinToken> QuickTweakTokens { get; } = new();
 
@@ -201,9 +250,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _memoryTierFilter = "All"; // All, Tier1Cbs, Tier2Msi, Tier3Pbs, General
 
+    [ObservableProperty]
+    private string _coolingPowerSubCategory = "All";
+
+    [ObservableProperty]
+    private string _systemDevicesSubCategory = "All";
+
     public ObservableRangeCollection<ScewinToken> FilteredOverclockingTokens { get; } = new();
     public ObservableRangeCollection<ScewinToken> FilteredCpuTokens { get; } = new();
     public ObservableRangeCollection<ScewinToken> FilteredAspmTokens { get; } = new();
+    public ObservableRangeCollection<ScewinToken> FilteredCoolingPowerTokens { get; } = new();
+    public ObservableRangeCollection<ScewinToken> FilteredSystemDevicesTokens { get; } = new();
     public ObservableRangeCollection<ScewinToken> FilteredPrimaryCbsMemoryTokens { get; } = new();
     public ObservableRangeCollection<ScewinToken> FilteredMsiOverlayMemoryTokens { get; } = new();
     public ObservableRangeCollection<ScewinToken> FilteredPbsDuplicateMemoryTokens { get; } = new();
@@ -231,11 +288,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void SetMemoryTierFilter(string tier) => MemoryTierFilter = tier;
 
+    [RelayCommand]
+    public void SetCoolingPowerSubCategory(string subCategory) => CoolingPowerSubCategory = subCategory;
+
+    [RelayCommand]
+    public void SetSystemDevicesSubCategory(string subCategory) => SystemDevicesSubCategory = subCategory;
+
     partial void OnOverclockingSubCategoryChanged(string value) => UpdateOverclockingFilter();
     partial void OnCpuPowerSubCategoryChanged(string value) => UpdateCpuPowerFilter();
     partial void OnPcieSubCategoryChanged(string value) => UpdatePcieFilter();
     partial void OnMemorySubCategoryChanged(string value) => UpdateMemoryFilter();
     partial void OnMemoryTierFilterChanged(string value) => UpdateMemoryFilter();
+    partial void OnCoolingPowerSubCategoryChanged(string value) => UpdateCoolingPowerFilter();
+    partial void OnSystemDevicesSubCategoryChanged(string value) => UpdateSystemDevicesFilter();
 
     // Raw tab filtering
     [ObservableProperty]
@@ -300,6 +365,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         UpdateMotherboardSummary();
         UpdateComparisonDumpAInfo();
         UpdateComparisonDumpBInfo();
+        if (_lastDetectionResult != null)
+        {
+            ScewinDetails = FormatScewinDetails(_lastDetectionResult);
+        }
     }
 
     private void OnPendingDiffsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -430,13 +499,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void ApplyDetectionResult(DetectionResult res)
     {
+        _lastDetectionResult = res;
         _isApplyingDetectionResult = true;
         try
         {
             ScewinPath = res.ExePath;
             IsScewinReady = res.Found;
             IsDriversReady = res.DriversReady;
-            ScewinDetails = res.Found ? $"{res.Details} ({res.Version})" : res.Details;
+            ScewinDetails = FormatScewinDetails(res);
         }
         finally
         {
@@ -547,6 +617,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var pbsList = new List<ScewinToken>();
         var genList = new List<ScewinToken>();
         var cpuList = new List<ScewinToken>();
+        var coolingList = new List<ScewinToken>();
+        var systemList = new List<ScewinToken>();
 
         foreach (var token in dump.Tokens)
         {
@@ -584,6 +656,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     break;
                 case "CpuPower":
                     cpuList.Add(token);
+                    break;
+                case "CoolingPower":
+                    coolingList.Add(token);
+                    break;
+                case "Peripherals":
+                case "BootSecurity":
+                    systemList.Add(token);
                     break;
             }
         }
@@ -768,6 +847,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         GeneralMemoryTokens.ReplaceRange(genList);
         MemoryTokens.ReplaceRange(combinedMemoryTokens);
         CpuTokens.ReplaceRange(cpuList);
+        CoolingPowerTokens.ReplaceRange(coolingList);
+        SystemDevicesTokens.ReplaceRange(systemList);
         QuickTweakTokens.ReplaceRange(quickTweaks);
         PendingDiffs.Clear();
 
@@ -780,6 +861,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         UpdateCpuPowerFilter();
         UpdatePcieFilter();
         UpdateMemoryFilter();
+        UpdateCoolingPowerFilter();
+        UpdateSystemDevicesFilter();
         UpdateRawFilter(immediate: true);
         OnPropertyChanged(nameof(ModifiedCount));
         OnPropertyChanged(nameof(HasModifiedItems));
@@ -840,6 +923,72 @@ public partial class MainViewModel : ObservableObject, IDisposable
         PendingDiffs.Clear();
         OnPropertyChanged(nameof(ModifiedCount));
         OnPropertyChanged(nameof(HasModifiedItems));
+    }
+
+    [RelayCommand]
+    public void ShowAllOccurrences(ScewinToken? sourceToken)
+    {
+        if (sourceToken == null) return;
+
+        var normalizedQuestion = NormalizeQuestionKey(sourceToken.Question);
+        if (string.IsNullOrEmpty(normalizedQuestion)) return;
+
+        RawCategoryFilter = "All";
+        RawOnlyModified = false;
+        RawSearchQuery = normalizedQuestion;
+        UpdateRawFilter(immediate: true);
+        NavigateRequested?.Invoke("RawTokens");
+    }
+
+    [RelayCommand]
+    public void ApplyToAllOccurrences(ScewinToken? sourceToken)
+    {
+        ApplyToAllOccurrencesWithCount(sourceToken);
+    }
+
+    internal int ApplyToAllOccurrencesWithCount(ScewinToken? sourceToken)
+    {
+        if (sourceToken == null || CurrentDump == null || !sourceToken.HasMultipleOccurrences) return 0;
+
+        var targetKey = NormalizeQuestionKey(sourceToken.Question);
+        if (string.IsNullOrEmpty(targetKey)) return 0;
+
+        int updatedCount = 0;
+        foreach (var sibling in CurrentDump.Tokens)
+        {
+            if (ReferenceEquals(sibling, sourceToken)) continue;
+            if (!string.Equals(NormalizeQuestionKey(sibling.Question), targetKey, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            // Only transfer to compatible value representations (never overwrite numeric MSI overlay with CBS enum)
+            if (sourceToken.HasOptions)
+            {
+                if (!sibling.HasOptions || sourceToken.CurrentOption == null) continue;
+                var matched = DumpComparisonItem.FindCompatibleOption(sibling, sourceToken.CurrentOption);
+                if (matched != null && !ReferenceEquals(sibling.CurrentOption, matched))
+                {
+                    sibling.CurrentOption = matched;
+                    updatedCount++;
+                }
+            }
+            else if (!sibling.HasOptions)
+            {
+                var newVal = sourceToken.CustomNumericValue ?? sourceToken.OriginalNumericValue ?? string.Empty;
+                if (!string.Equals(sibling.CustomNumericValue, newVal, StringComparison.OrdinalIgnoreCase))
+                {
+                    sibling.CustomNumericValue = newVal;
+                    updatedCount++;
+                }
+            }
+        }
+
+        return updatedCount;
+    }
+
+    private static string NormalizeQuestionKey(string? question)
+    {
+        if (string.IsNullOrWhiteSpace(question)) return string.Empty;
+        return System.Text.RegularExpressions.Regex.Replace(question.Trim(), @"\s+", " ");
     }
 
     [RelayCommand]
@@ -1391,6 +1540,61 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void UpdateCoolingPowerFilter()
+    {
+        if (CurrentDump == null)
+        {
+            FilteredCoolingPowerTokens.ReplaceRange(Array.Empty<ScewinToken>());
+            return;
+        }
+
+        var filter = CoolingPowerSubCategory ?? "All";
+        if (filter == "All")
+        {
+            FilteredCoolingPowerTokens.ReplaceRange(CoolingPowerTokens);
+        }
+        else
+        {
+            var matches = new List<ScewinToken>();
+            foreach (var t in CoolingPowerTokens)
+            {
+                if (string.Equals(t.SubCategory, filter, StringComparison.OrdinalIgnoreCase))
+                {
+                    matches.Add(t);
+                }
+            }
+            FilteredCoolingPowerTokens.ReplaceRange(matches);
+        }
+    }
+
+    private void UpdateSystemDevicesFilter()
+    {
+        if (CurrentDump == null)
+        {
+            FilteredSystemDevicesTokens.ReplaceRange(Array.Empty<ScewinToken>());
+            return;
+        }
+
+        var filter = SystemDevicesSubCategory ?? "All";
+        if (filter == "All")
+        {
+            FilteredSystemDevicesTokens.ReplaceRange(SystemDevicesTokens);
+        }
+        else
+        {
+            var matches = new List<ScewinToken>();
+            foreach (var t in SystemDevicesTokens)
+            {
+                if (string.Equals(t.SubCategory, filter, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(t.Category, filter, StringComparison.OrdinalIgnoreCase))
+                {
+                    matches.Add(t);
+                }
+            }
+            FilteredSystemDevicesTokens.ReplaceRange(matches);
+        }
+    }
+
     private void UpdateMemoryFilter()
     {
         if (CurrentDump == null)
@@ -1718,9 +1922,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     var content = File.ReadAllText(filePath);
                     return _parser.Parse(content, filePath);
                 });
-                ComparisonDumpA = dump;
                 ComparisonDumpAPath = filePath;
-                UpdateComparisonDumpAInfo();
+                ComparisonDumpA = dump;
+                if (CanRunComparison)
+                {
+                    RunComparison();
+                }
             }
             catch (Exception ex)
             {
@@ -1738,9 +1945,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        ComparisonDumpAPath = !string.IsNullOrEmpty(CurrentDump.FilePath) ? CurrentDump.FilePath : L10n["Diff_ProfileA_Short"];
         ComparisonDumpA = CurrentDump;
-        ComparisonDumpAPath = !string.IsNullOrEmpty(CurrentDump.FilePath) ? CurrentDump.FilePath : "Текущий профиль BIOS";
-        UpdateComparisonDumpAInfo();
+        if (CanRunComparison)
+        {
+            RunComparison();
+        }
     }
 
     [RelayCommand]
@@ -1762,15 +1972,128 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     var content = File.ReadAllText(filePath);
                     return _parser.Parse(content, filePath);
                 });
-                ComparisonDumpB = dump;
                 ComparisonDumpBPath = filePath;
-                UpdateComparisonDumpBInfo();
+                ComparisonDumpB = dump;
+                if (CanRunComparison)
+                {
+                    RunComparison();
+                }
             }
             catch (Exception ex)
             {
                 MessageBox.Show($"Ошибка при загрузке дампа: {ex.Message}", "Ошибка", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
+    }
+
+    [RelayCommand]
+    public void SwapComparisonDumps()
+    {
+        if (ComparisonDumpA == null && ComparisonDumpB == null) return;
+
+        var oldA = ComparisonDumpA;
+        var oldAPath = ComparisonDumpAPath;
+        var oldB = ComparisonDumpB;
+        var oldBPath = ComparisonDumpBPath;
+
+        ComparisonDumpAPath = oldBPath;
+        ComparisonDumpA = oldB;
+        ComparisonDumpBPath = oldAPath;
+        ComparisonDumpB = oldA;
+
+        if (CanRunComparison)
+        {
+            RunComparison();
+        }
+    }
+
+    [RelayCommand]
+    public void ApplyComparisonValueFromB(DumpComparisonItem? item)
+    {
+        if (item == null || item.TokenRefB == null) return;
+
+        if (CurrentDump == null)
+        {
+            MessageBox.Show(L10n["Diff_ApplyNeedCurrentDump"], L10n["Diff_CompareTitle"], MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        // Resolve target token inside CurrentDump
+        ScewinToken? targetToken = null;
+        if (item.TokenRefA != null && ReferenceEquals(ComparisonDumpA, CurrentDump))
+        {
+            targetToken = item.TokenRefA;
+        }
+        else if (item.TokenRefA != null)
+        {
+            targetToken = CurrentDump.Tokens.FirstOrDefault(t =>
+                !string.IsNullOrWhiteSpace(item.TokenA) &&
+                string.Equals(t.TokenId, item.TokenA, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(t.Offset, item.OffsetA, StringComparison.OrdinalIgnoreCase))
+                ?? CurrentDump.Tokens.FirstOrDefault(t =>
+                    string.Equals(t.DisplayTitle, item.Question, StringComparison.OrdinalIgnoreCase) &&
+                    t.HasOptions == item.TokenRefA.HasOptions);
+        }
+
+        if (targetToken == null)
+        {
+            MessageBox.Show(L10n["Diff_ApplyNeedCurrentDump"], L10n["Diff_CompareTitle"], MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var sourceB = item.TokenRefB;
+        if (targetToken.HasOptions)
+        {
+            var matchedOption = sourceB.HasOptions && sourceB.CurrentOption != null
+                ? DumpComparisonItem.FindCompatibleOption(targetToken, sourceB.CurrentOption)
+                : null;
+
+            if (matchedOption == null)
+            {
+                MessageBox.Show(
+                    L10n.Get("Diff_ApplyIncompatible", item.ValueB),
+                    L10n["Diff_CompareTitle"],
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            targetToken.CurrentOption = matchedOption;
+            item.ValueA = matchedOption.FormattedDisplayText;
+        }
+        else if (!sourceB.HasOptions)
+        {
+            var newVal = sourceB.CustomNumericValue ?? sourceB.OriginalNumericValue ?? string.Empty;
+            targetToken.CustomNumericValue = newVal;
+            item.ValueA = targetToken.CurrentDisplayValue;
+        }
+        else
+        {
+            MessageBox.Show(
+                L10n.Get("Diff_ApplyIncompatible", item.ValueB),
+                L10n["Diff_CompareTitle"],
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        // Update item status and comparison summary counters live
+        item.Status = ComparisonStatus.Equal;
+        RecalculateComparisonCounts();
+        if (ComparisonFilter == "Different")
+        {
+            UpdateComparisonFilter(immediate: true);
+        }
+    }
+
+    private void RecalculateComparisonCounts()
+    {
+        TotalComparedCount = AllComparisonItems.Count;
+        DifferentCount = AllComparisonItems.Count(i => i.IsDifferent);
+        EqualCount = AllComparisonItems.Count(i => i.IsEqual);
+        OnlyInACount = AllComparisonItems.Count(i => i.IsOnlyInA);
+        OnlyInBCount = AllComparisonItems.Count(i => i.IsOnlyInB);
+        OnPropertyChanged(nameof(HasComparisonResults));
     }
 
     [RelayCommand]
@@ -1854,6 +2177,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                                      (item.ValueB?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                                      (item.TokenA?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                                      (item.TokenB?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (item.OffsetA?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (item.OffsetB?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                                      (item.Category?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                                      (item.SubCategory?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                                      (item.HelpString?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
@@ -1918,6 +2243,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                                  (item.ValueB?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                                  (item.TokenA?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                                  (item.TokenB?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (item.OffsetA?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (item.OffsetB?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                                  (item.Category?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                                  (item.SubCategory?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                                  (item.HelpString?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
@@ -2057,11 +2384,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ComparisonDumpBInfo = FormatDumpSummary(ComparisonDumpB, ComparisonDumpBPath);
     }
 
-    private static string FormatDumpSummary(ScewinDump? dump, string path)
+    private string FormatDumpSummary(ScewinDump? dump, string path)
     {
-        if (dump == null) return "Дамп не выбран";
-        var fileName = !string.IsNullOrEmpty(path) ? Path.GetFileName(path) : "Дамп NVRAM";
-        var tokenCount = $"{dump.Tokens.Count} параметров";
+        if (dump == null) return L10n["Diff_DumpNotLoaded"];
+        var effectivePath = !string.IsNullOrWhiteSpace(path) ? path : dump.FilePath;
+        var fileName = !string.IsNullOrWhiteSpace(effectivePath)
+            ? Path.GetFileName(effectivePath)
+            : (L10n.IsRussian ? "Дамп NVRAM" : "NVRAM Dump");
+        var tokenCount = L10n.IsRussian
+            ? $"{dump.Tokens.Count} параметров"
+            : $"{dump.Tokens.Count} settings";
         var crc = !string.IsNullOrEmpty(dump.HiiCrc32) ? $"CRC32: {dump.HiiCrc32}" : string.Empty;
         var ver = !string.IsNullOrEmpty(dump.UtilityVersion) ? $"AMI v{dump.UtilityVersion}" : string.Empty;
 

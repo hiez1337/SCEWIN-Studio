@@ -83,6 +83,28 @@ jobs:
           }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
+      - name: Extract Release Notes from CHANGELOG
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.release_tag.outputs.tag }}
+        run: |
+          $notesPath = "./release-assets/release-notes.md"
+          if (Test-Path "./CHANGELOG.md") {
+            $content = Get-Content "./CHANGELOG.md" -Raw -Encoding UTF8
+            $escapedTag = [regex]::Escape($env:RELEASE_TAG)
+            $pattern = "(?ms)^## \[$escapedTag\].*?(?=^## \[|\z)"
+            $m = [regex]::Match($content, $pattern)
+            if ($m.Success) {
+              $section = $m.Value.Trim()
+              $footer = "`n`n---`n### Distribution Packages`n- **``SCEWIN_Studio.exe``**: Portable single-file executable (self-contained, no .NET runtime required).`n- **``SCEWIN_Studio_win-x64_SelfContained.zip``**: Complete portable bundle.`n- **``SCEWIN_Studio_win-x64_FrameworkDependent.zip``**: Lightweight bundle (requires .NET 8 Desktop Runtime)."
+              Set-Content -Path $notesPath -Value ($section + $footer) -Encoding UTF8
+            }
+          }
+          if (-not (Test-Path $notesPath)) {
+            $fallback = "## SCEWIN Studio $($env:RELEASE_TAG)`n`nModern AMI UEFI NVRAM Editor and Configurator for AMI Aptio V motherboards."
+            Set-Content -Path $notesPath -Value $fallback -Encoding UTF8
+          }
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -91,22 +113,7 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
-          body: |
-            ## SCEWIN Studio ${{ steps.release_tag.outputs.tag }}
-            
-            Modern AMI UEFI NVRAM Editor and Configurator optimized for large BIOS dumps (3,000–4,000+ tokens).
-            
-            ### Highlights & Capabilities:
-            - **High-Performance Virtualization**: Zero lag when scrolling, searching, and switching tabs across 3,000+ BIOS parameters.
-            - **Multi-Tier Memory Tuning**: Full visual support for AMD CBS (AmdSetup), MSI Click BIOS OC Engine (0 = Auto), and AMD PBS duplicates.
-            - **PBO & Power Management**: Curve Optimizer, PPT/TDC/EDC limits, CPU C-States, ASPM L1 substates, PCIe Bifurcation & Resizable BAR.
-            - **Dual-Dump Compare**: Side-by-side visual diff analysis between two NVRAM dump profiles with delta export.
-            - **Embedded Drivers**: Bundled official AMI SCEWIN 5.05.01 utilities for automatic driver deployment and live NVRAM import/export.
-            
-            ### Distribution Packages:
-            - **`SCEWIN_Studio.exe`**: Ready-to-run single-file executable (portable).
-            - **`SCEWIN_Studio_win-x64_SelfContained.zip`**: Complete portable bundle (no .NET installation required).
-            - **`SCEWIN_Studio_win-x64_FrameworkDependent.zip`**: Lightweight bundle (requires .NET 8 Desktop Runtime).
+          body_path: ./release-assets/release-notes.md
           files: |
             ./release-assets/SCEWIN_Studio.exe
             ./release-assets/SCEWIN_Studio_win-x64_SelfContained.zip

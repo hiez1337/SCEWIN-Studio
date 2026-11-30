@@ -1,0 +1,136 @@
+<UserControl x:Class="SCEWIN_Studio.Views.CoolingPowerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.modernwpf.com/2019"
+             xmlns:controls="clr-namespace:SCEWIN_Studio.Views.Controls"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="800">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="{Binding L10n[Nav_CoolingPower]}"
+                       FontWeight="Bold"
+                       FontSize="24"
+                       Foreground="#FFFFFF" />
+            <TextBlock Text="{Binding L10n[Cooling_Desc]}"
+                       FontSize="13"
+                       Margin="0,6,0,14"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+            <!-- SubCategory Filter Pills -->
+            <WrapPanel Margin="0,0,0,14">
+                <Button Content="{Binding L10n[Filter_All]}"
+                        Command="{Binding SetCoolingPowerSubCategoryCommand}"
+                        CommandParameter="All">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource FluentPillFilterButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CoolingPowerSubCategory}" Value="All">
+                                    <Setter Property="Background" Value="#1C384F" />
+                                    <Setter Property="BorderBrush" Value="#60CDFF" />
+                                    <Setter Property="Foreground" Value="#60CDFF" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button Content="{Binding L10n[Filter_FanProfiles]}"
+                        Command="{Binding SetCoolingPowerSubCategoryCommand}"
+                        CommandParameter="FanProfiles">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource FluentPillFilterButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CoolingPowerSubCategory}" Value="FanProfiles">
+                                    <Setter Property="Background" Value="#1C384F" />
+                                    <Setter Property="BorderBrush" Value="#60CDFF" />
+                                    <Setter Property="Foreground" Value="#60CDFF" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button Content="{Binding L10n[Filter_ThermalLimits]}"
+                        Command="{Binding SetCoolingPowerSubCategoryCommand}"
+                        CommandParameter="ThermalLimits">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource FluentPillFilterButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CoolingPowerSubCategory}" Value="ThermalLimits">
+                                    <Setter Property="Background" Value="#1C384F" />
+                                    <Setter Property="BorderBrush" Value="#60CDFF" />
+                                    <Setter Property="Foreground" Value="#60CDFF" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button Content="{Binding L10n[Filter_VrmPower]}"
+                        Command="{Binding SetCoolingPowerSubCategoryCommand}"
+                        CommandParameter="VrmPower">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource FluentPillFilterButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CoolingPowerSubCategory}" Value="VrmPower">
+                                    <Setter Property="Background" Value="#1C384F" />
+                                    <Setter Property="BorderBrush" Value="#60CDFF" />
+                                    <Setter Property="Foreground" Value="#60CDFF" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </WrapPanel>
+        </StackPanel>
+
+        <!-- Fully Virtualized ListView -->
+        <ListView Grid.Row="1"
+                  ItemsSource="{Binding FilteredCoolingPowerTokens}"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Padding="0"
+                  HorizontalContentAlignment="Stretch"
+                  ScrollViewer.CanContentScroll="True"
+                  ScrollViewer.VerticalScrollBarVisibility="Auto"
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                  VirtualizingPanel.IsVirtualizing="True"
+                  VirtualizingPanel.VirtualizationMode="Recycling"
+                  VirtualizingPanel.ScrollUnit="Pixel"
+                  VirtualizingPanel.CacheLengthUnit="Item"
+                  VirtualizingPanel.CacheLength="3,3"
+                  VirtualizingPanel.IsContainerVirtualizable="True">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="BorderThickness" Value="0" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="Margin" Value="0,0,12,10" />
+                    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ListViewItem">
+                                <ContentPresenter HorizontalAlignment="Stretch"
+                                                  VerticalAlignment="Center" />
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+                <DataTemplate>
+                    <controls:TokenCard />
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+    </Grid>
+</UserControl>

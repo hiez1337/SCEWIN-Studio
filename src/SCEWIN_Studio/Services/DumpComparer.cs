@@ -77,40 +77,88 @@ public class DumpComparer : IDumpComparer
 
     private static List<(ScewinToken? A, ScewinToken? B)> MatchTokenPairs(List<ScewinToken> listA, List<ScewinToken> listB)
     {
-        var pairs = new List<(ScewinToken? A, ScewinToken? B)>();
-        var remainingB = new List<ScewinToken>(listB);
-
-        foreach (var a in listA)
+        // Fast path for single-token groups (most BIOS settings)
+        if (listA.Count == 1 && listB.Count == 1)
         {
-            ScewinToken? matchedB = null;
+            return new List<(ScewinToken? A, ScewinToken? B)> { (listA[0], listB[0]) };
+        }
 
-            // Try to match by SubCategory if specified and distinct
-            if (!string.IsNullOrEmpty(a.SubCategory) && !string.Equals(a.SubCategory, "General", StringComparison.OrdinalIgnoreCase))
-            {
-                matchedB = remainingB.FirstOrDefault(b => string.Equals(b.SubCategory, a.SubCategory, StringComparison.OrdinalIgnoreCase));
-            }
+        // Global multi-pass matcher (strongest identity first) so an earlier unmatched duplicate
+        // can never steal a later token's exact TokenId+Offset or HelpString match.
+        var matchedBForA = new ScewinToken?[listA.Count];
+        var usedB = new bool[listB.Count];
 
-            // If not found by SubCategory, match sequentially with next available token in B
-            if (matchedB == null && remainingB.Count > 0)
+        void RunPass(Func<ScewinToken, ScewinToken, bool> predicate)
+        {
+            for (int i = 0; i < listA.Count; i++)
             {
-                matchedB = remainingB[0];
-            }
-
-            if (matchedB != null)
-            {
-                pairs.Add((a, matchedB));
-                remainingB.Remove(matchedB);
-            }
-            else
-            {
-                pairs.Add((a, null));
+                if (matchedBForA[i] != null) continue;
+                var a = listA[i];
+                for (int j = 0; j < listB.Count; j++)
+                {
+                    if (usedB[j]) continue;
+                    if (predicate(a, listB[j]))
+                    {
+                        matchedBForA[i] = listB[j];
+                        usedB[j] = true;
+                        break;
+                    }
+                }
             }
         }
 
-        // Remaining unmatched in B are OnlyInB
-        foreach (var b in remainingB)
+        // Pass 1: Exact hardware identity (TokenId + Offset) — exact match for same board / before-after / minor BIOS updates
+        RunPass((a, b) =>
+            !string.IsNullOrWhiteSpace(a.TokenId) &&
+            !string.IsNullOrWhiteSpace(a.Offset) &&
+            string.Equals(a.TokenId.Trim(), b.TokenId?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(a.Offset.Trim(), b.Offset?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        // Pass 2: Same TokenId + same value kind + same MemoryTier (handles slight Offset shift across BIOS revisions)
+        RunPass((a, b) =>
+            !string.IsNullOrWhiteSpace(a.TokenId) &&
+            string.Equals(a.TokenId.Trim(), b.TokenId?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            a.HasOptions == b.HasOptions &&
+            a.MemoryTier == b.MemoryTier);
+
+        // Pass 3: Same HelpString + same value kind + same MemoryTier (cross-motherboard AM4 <-> AM5 matching)
+        RunPass((a, b) =>
+            !string.IsNullOrWhiteSpace(a.HelpString) &&
+            string.Equals(NormalizeWhitespace(a.HelpString), NormalizeWhitespace(b.HelpString), StringComparison.OrdinalIgnoreCase) &&
+            a.HasOptions == b.HasOptions &&
+            a.MemoryTier == b.MemoryTier);
+
+        // Pass 4: Same MemoryTier (CBS vs MSI vs PBS) + same value kind (never cross-match CBS enum vs MSI numeric!)
+        RunPass((a, b) =>
+            a.MemoryTier != MemoryTier.None &&
+            a.MemoryTier == b.MemoryTier &&
+            a.HasOptions == b.HasOptions);
+
+        // Pass 5: Same SubCategory (non-General) + same value kind
+        RunPass((a, b) =>
+            !string.IsNullOrEmpty(a.SubCategory) &&
+            !string.Equals(a.SubCategory, "General", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(a.SubCategory, b.SubCategory, StringComparison.OrdinalIgnoreCase) &&
+            a.HasOptions == b.HasOptions);
+
+        // Pass 6: Same value kind (Option enum vs Option enum, Numeric vs Numeric) sequentially
+        RunPass((a, b) => a.HasOptions == b.HasOptions);
+
+        // Pass 7: Final positional fallback only if a setting genuinely changed representation across platforms
+        RunPass((a, b) => true);
+
+        var pairs = new List<(ScewinToken? A, ScewinToken? B)>(listA.Count + listB.Count);
+        for (int i = 0; i < listA.Count; i++)
         {
-            pairs.Add((null, b));
+            pairs.Add((listA[i], matchedBForA[i]));
+        }
+
+        for (int j = 0; j < listB.Count; j++)
+        {
+            if (!usedB[j])
+            {
+                pairs.Add((null, listB[j]));
+            }
         }
 
         return pairs;
@@ -118,7 +166,11 @@ public class DumpComparer : IDumpComparer
 
     private static DumpComparisonItem CreateComparisonItem(ScewinToken? a, ScewinToken? b)
     {
-        var item = new DumpComparisonItem();
+        var item = new DumpComparisonItem
+        {
+            TokenRefA = a,
+            TokenRefB = b
+        };
 
         if (a != null && b == null)
         {
@@ -127,7 +179,7 @@ public class DumpComparer : IDumpComparer
             item.HelpString = a.HelpString;
             item.Category = a.Category;
             item.SubCategory = a.SubCategory;
-            item.ValueA = a.CurrentDisplayValue;
+            item.ValueA = FormatDisplayValue(a);
             item.TokenA = a.TokenId;
             item.OffsetA = a.Offset;
             item.ValueB = "—";
@@ -146,7 +198,7 @@ public class DumpComparer : IDumpComparer
             item.ValueA = "—";
             item.TokenA = "—";
             item.OffsetA = "—";
-            item.ValueB = b.CurrentDisplayValue;
+            item.ValueB = FormatDisplayValue(b);
             item.TokenB = b.TokenId;
             item.OffsetB = b.Offset;
             return item;
@@ -159,11 +211,11 @@ public class DumpComparer : IDumpComparer
             item.Category = !string.IsNullOrEmpty(a.Category) && a.Category != "Other" ? a.Category : b.Category;
             item.SubCategory = !string.IsNullOrEmpty(a.SubCategory) && a.SubCategory != "General" ? a.SubCategory : b.SubCategory;
 
-            item.ValueA = a.CurrentDisplayValue;
+            item.ValueA = FormatDisplayValue(a);
             item.TokenA = a.TokenId;
             item.OffsetA = a.Offset;
 
-            item.ValueB = b.CurrentDisplayValue;
+            item.ValueB = FormatDisplayValue(b);
             item.TokenB = b.TokenId;
             item.OffsetB = b.Offset;
 
@@ -174,32 +226,51 @@ public class DumpComparer : IDumpComparer
         return item;
     }
 
+    private static string FormatDisplayValue(ScewinToken token)
+    {
+        if (token.HasOptions && token.CurrentOption != null)
+        {
+            return token.CurrentOption.FormattedDisplayText;
+        }
+        return token.CurrentDisplayValue;
+    }
+
     private static bool AreTokensEqual(ScewinToken a, ScewinToken b)
     {
-        var valA = a.CurrentDisplayValue?.Trim() ?? string.Empty;
-        var valB = b.CurrentDisplayValue?.Trim() ?? string.Empty;
+        var valA = NormalizeWhitespace(a.CurrentDisplayValue);
+        var valB = NormalizeWhitespace(b.CurrentDisplayValue);
 
-        // Exact display string match (case-insensitive)
+        // Exact display string match (case-insensitive, normalized whitespace)
         if (string.Equals(valA, valB, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        // Selected option display text or hex match
+        // Selected option comparison: compare by human-readable DisplayText.
+        // NEVER treat two options with DIFFERENT labels (e.g. "[00]Auto" vs "[00]Disabled")
+        // as equal merely because they share the same hex enum index!
         if (a.HasOptions && b.HasOptions && a.CurrentOption != null && b.CurrentOption != null)
         {
-            var optA = a.CurrentOption.DisplayText?.Trim() ?? string.Empty;
-            var optB = b.CurrentOption.DisplayText?.Trim() ?? string.Empty;
+            var optA = NormalizeWhitespace(a.CurrentOption.DisplayText);
+            var optB = NormalizeWhitespace(b.CurrentOption.DisplayText);
             if (string.Equals(optA, optB, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
 
-            if (!string.IsNullOrEmpty(a.CurrentOption.ValueHex) &&
-                string.Equals(a.CurrentOption.ValueHex.Trim(), b.CurrentOption.ValueHex.Trim(), StringComparison.OrdinalIgnoreCase))
+            var hexA = a.CurrentOption.ValueHex?.Trim() ?? string.Empty;
+            var hexB = b.CurrentOption.ValueHex?.Trim() ?? string.Empty;
+            bool aIsRawHexOnly = string.IsNullOrEmpty(optA) || string.Equals(optA, hexA, StringComparison.OrdinalIgnoreCase);
+            bool bIsRawHexOnly = string.IsNullOrEmpty(optB) || string.Equals(optB, hexB, StringComparison.OrdinalIgnoreCase);
+
+            if (aIsRawHexOnly && bIsRawHexOnly &&
+                !string.IsNullOrEmpty(hexA) &&
+                string.Equals(hexA, hexB, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
+
+            return false;
         }
 
         // Numeric equivalence (e.g. "0x0" vs "0", "0x10" vs "16", "01" vs "1", while "0x10" != "10")
@@ -212,6 +283,12 @@ public class DumpComparer : IDumpComparer
         }
 
         return false;
+    }
+
+    private static string NormalizeWhitespace(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        return WhitespaceRegex.Replace(text.Trim(), " ");
     }
 
     private static bool TryParseNumericValue(string raw, out long value)

@@ -25,27 +25,27 @@
             </StackPanel>
 
             <!-- Side-by-Side Column Headers -->
-            <Grid Grid.Row="1" Margin="0,0,0,8">
+            <Grid Grid.Row="1" Margin="10,0,10,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="24" />
+                    <ColumnDefinition Width="20" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0"
                            Text="{Binding L10n[Diff_CurrentNvram], FallbackValue='Current NVRAM'}"
                            FontSize="11"
                            FontWeight="Medium"
-                           Foreground="#8E8E8E" />
+                           Foreground="#9E9E9E" />
                 <TextBlock Grid.Column="1"
                            Text="vs"
                            FontSize="11"
-                           Foreground="#6E6E6E"
+                           Foreground="#7A7A7A"
                            HorizontalAlignment="Center" />
                 <TextBlock Grid.Column="2"
                            Text="{Binding L10n[Diff_ProposedValues], FallbackValue='Proposed Values'}"
                            FontSize="11"
                            FontWeight="Medium"
-                           Foreground="#8E8E8E"
+                           Foreground="#9E9E9E"
                            HorizontalAlignment="Right" />
             </Grid>
 
@@ -104,7 +104,7 @@
                             <Setter Property="Background" Value="Transparent" />
                             <Setter Property="BorderThickness" Value="0" />
                             <Setter Property="Padding" Value="0" />
-                            <Setter Property="Margin" Value="0,0,0,8" />
+                            <Setter Property="Margin" Value="0,0,6,8" />
                             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
                             <Setter Property="Template">
                                 <Setter.Value>
@@ -128,7 +128,9 @@
                                         <TextBlock Text="{Binding TokenId, StringFormat='0x{0}'}"
                                                    DockPanel.Dock="Right"
                                                    FontSize="10"
-                                                   Foreground="#757575"
+                                                   FontFamily="Consolas"
+                                                   Foreground="#A0A0A0"
+                                                   Margin="8,0,0,0"
                                                    VerticalAlignment="Center" />
                                         <TextBlock Text="{Binding Question}"
                                                    FontWeight="SemiBold"

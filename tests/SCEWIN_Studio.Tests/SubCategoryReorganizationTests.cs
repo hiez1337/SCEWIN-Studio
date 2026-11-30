@@ -257,4 +257,81 @@ public class SubCategoryReorganizationTests
         if (vm.CurrentSearchTask != null) await vm.CurrentSearchTask;
         Assert.Equal(9, vm.FilteredRawTokens.Count);
     }
+
+    [Theory]
+    [InlineData("tRTP", "tRTP Help. Range:5~14 T", "Memory", "SecondaryTimings")]
+    [InlineData("ClkDrvStren", "No help string", "Memory", "TerminationsGdm")]
+    [InlineData("BankGroupSwap", "BankGroupSwapAlt default", "Memory", "TerminationsGdm")]
+    [InlineData("TSME", "Transparent SME", "Memory", "TerminationsGdm")]
+    [InlineData("CPU Core Voltage", "Sets the CPU Core voltage", "Overclocking", "PboCurve")]
+    [InlineData("Package Power Limit", "Package Power Limit (PPT) [W]", "Overclocking", "PboLimits")]
+    [InlineData("CPU Loadline Calibration Control", "CPU voltage droop", "CoolingPower", "VrmPower")]
+    [InlineData("IOMMU", "Enable/Disable IOMMU", "BootSecurity", "SecurityTpm")]
+    [InlineData("SATA1 Hot Plug", "SATA hot plug support", "BootSecurity", "StorageRaid")]
+    [InlineData("I2C 0 Enable", "No help string", "Peripherals", "UsbThunderbolt")]
+    [InlineData("S3/Modern Standby Support", "Modern Standby support", "CpuPower", "CpuPowerStates")]
+    [InlineData("CPU Core Control", "Sets the number of cores", "CpuPower", "CpuTopology")]
+    [InlineData("PCI_E1 Gen Switch", "Select PCIe Gen", "ASPM", "BifurcationSpeed")]
+    public void ExpandedCategorizationRules_ClassifyPreviouslyUncategorizedTokens(string question, string help, string expectedCat, string expectedSubCat)
+    {
+        var cat = ScewinParser.DetermineCategory(question, help);
+        var subCat = ScewinParser.DetermineSubCategory(question, help, cat);
+
+        Assert.Equal(expectedCat, cat);
+        Assert.Equal(expectedSubCat, subCat);
+    }
+
+    [Fact]
+    public void ViewModel_CoolingPowerAndSystemDevicesTabs_PopulateAndFilterCorrectly()
+    {
+        var dump = _parser.Parse(@"HIICrc32= 12345678
+
+Setup Question	= CPU Fan1 Smart Fan Control
+Token	=01
+Offset	=10
+Width	=01
+Options	=*[00]Disabled
+         [01]Enabled
+
+Setup Question	= CPU Loadline Calibration Control
+Token	=02
+Offset	=11
+Width	=01
+Options	=*[00]Auto
+         [01]Mode 1
+
+Setup Question	= IOMMU
+Token	=03
+Offset	=12
+Width	=01
+Options	=*[00]Auto
+         [01]Enabled
+
+Setup Question	= XHCI Controller0 enable
+Token	=04
+Offset	=13
+Width	=01
+Options	=*[01]Enabled
+         [00]Disabled
+");
+        using var vm = new MainViewModel(
+            _parser,
+            new ScewinDetector(),
+            new ScewinRunner(),
+            new SettingsService(),
+            new ScewinDownloader(),
+            new LocalizationService());
+
+        vm.SetCurrentDump(dump);
+
+        Assert.Equal(2, vm.CoolingPowerTokens.Count);
+        vm.SetCoolingPowerSubCategory("VrmPower");
+        Assert.Single(vm.FilteredCoolingPowerTokens);
+        Assert.Equal("CPU Loadline Calibration Control", vm.FilteredCoolingPowerTokens[0].Question);
+
+        Assert.Equal(2, vm.SystemDevicesTokens.Count);
+        vm.SetSystemDevicesSubCategory("SecurityTpm");
+        Assert.Single(vm.FilteredSystemDevicesTokens);
+        Assert.Equal("IOMMU", vm.FilteredSystemDevicesTokens[0].Question);
+    }
 }

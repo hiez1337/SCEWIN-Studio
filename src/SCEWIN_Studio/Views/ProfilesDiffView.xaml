@@ -10,7 +10,7 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
     </UserControl.Resources>
 
-    <Grid Margin="24">
+    <Grid Margin="20,16,20,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -19,21 +19,22 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
             <TextBlock Text="{Binding L10n[Diff_CompareTitle]}"
                        FontWeight="Bold"
-                       FontSize="24"
+                       FontSize="22"
                        Foreground="#FFFFFF" />
             <TextBlock Text="{Binding L10n[Diff_CompareSubtitle]}"
-                       FontSize="13"
-                       Margin="0,4,0,12"
+                       FontSize="12"
+                       Margin="0,3,0,10"
+                       TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
             <!-- SECTION 1: Dual Dump Selection Cards -->
             <Grid Margin="0,0,0,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="12" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
@@ -43,7 +44,7 @@
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1"
                         CornerRadius="8"
-                        Padding="16">
+                        Padding="14,12">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -52,37 +53,55 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
-                            <Border Background="#162740" BorderBrush="#255A8E" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,8,0">
-                                <TextBlock Text="ПРОФИЛЬ А" FontSize="11" FontWeight="Bold" Foreground="#60CDFF" />
+                        <Grid Grid.Row="0" Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Background="#162740" BorderBrush="#255A8E" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding L10n[Diff_ProfileA_Short]}" FontSize="10" FontWeight="Bold" Foreground="#60CDFF" />
                             </Border>
-                            <TextBlock Text="{Binding L10n[Diff_ProfileA_Header]}" FontWeight="SemiBold" FontSize="14" Foreground="#FFFFFF" VerticalAlignment="Center" />
-                        </StackPanel>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding L10n[Diff_ProfileA_Header]}"
+                                       ToolTip="{Binding L10n[Diff_ProfileA_Header]}"
+                                       FontWeight="SemiBold"
+                                       FontSize="13"
+                                       Foreground="#FFFFFF"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                        </Grid>
 
                         <TextBlock Grid.Row="1"
                                    Text="{Binding ComparisonDumpAInfo}"
+                                   ToolTip="{Binding ComparisonDumpAInfo}"
                                    FontSize="12"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    TextTrimming="CharacterEllipsis"
-                                   Margin="0,0,0,6" />
+                                   Margin="0,0,0,3" />
 
                         <TextBlock Grid.Row="2"
                                    Text="{Binding ComparisonDumpAPath}"
+                                   ToolTip="{Binding ComparisonDumpAPath}"
                                    FontSize="11"
                                    FontFamily="Consolas"
                                    Foreground="#888888"
                                    TextTrimming="CharacterEllipsis"
-                                   Margin="0,0,0,12" />
+                                   Margin="0,0,0,8" />
 
-                        <StackPanel Grid.Row="3" Orientation="Horizontal">
+                        <WrapPanel Grid.Row="3" Orientation="Horizontal">
                             <Button Content="{Binding L10n[Diff_Btn_LoadDumpA]}"
                                     Style="{StaticResource HeaderActionButtonStyle}"
+                                    Height="30"
+                                    Padding="10,0"
                                     Command="{Binding LoadComparisonDumpACommand}"
-                                    Margin="0,0,8,0" />
+                                    Margin="0,0,8,4" />
                             <Button Content="{Binding L10n[Diff_Btn_UseCurrentDump]}"
                                     Style="{StaticResource HeaderActionButtonStyle}"
+                                    Height="30"
+                                    Padding="10,0"
+                                    Margin="0,0,0,4"
                                     Command="{Binding UseCurrentDumpAsACommand}" />
-                        </StackPanel>
+                        </WrapPanel>
                     </Grid>
                 </Border>
 
@@ -92,7 +111,7 @@
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1"
                         CornerRadius="8"
-                        Padding="16">
+                        Padding="14,12">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -101,33 +120,49 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
-                            <Border Background="#2B1638" BorderBrush="#6C3A82" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,8,0">
-                                <TextBlock Text="ПРОФИЛЬ Б" FontSize="11" FontWeight="Bold" Foreground="#D8B4FE" />
+                        <Grid Grid.Row="0" Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Background="#2B1638" BorderBrush="#6C3A82" BorderThickness="1" CornerRadius="4" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding L10n[Diff_ProfileB_Short]}" FontSize="10" FontWeight="Bold" Foreground="#D8B4FE" />
                             </Border>
-                            <TextBlock Text="{Binding L10n[Diff_ProfileB_Header]}" FontWeight="SemiBold" FontSize="14" Foreground="#FFFFFF" VerticalAlignment="Center" />
-                        </StackPanel>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding L10n[Diff_ProfileB_Header]}"
+                                       ToolTip="{Binding L10n[Diff_ProfileB_Header]}"
+                                       FontWeight="SemiBold"
+                                       FontSize="13"
+                                       Foreground="#FFFFFF"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                        </Grid>
 
                         <TextBlock Grid.Row="1"
                                    Text="{Binding ComparisonDumpBInfo}"
+                                   ToolTip="{Binding ComparisonDumpBInfo}"
                                    FontSize="12"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    TextTrimming="CharacterEllipsis"
-                                   Margin="0,0,0,6" />
+                                   Margin="0,0,0,3" />
 
                         <TextBlock Grid.Row="2"
                                    Text="{Binding ComparisonDumpBPath}"
+                                   ToolTip="{Binding ComparisonDumpBPath}"
                                    FontSize="11"
                                    FontFamily="Consolas"
                                    Foreground="#888888"
                                    TextTrimming="CharacterEllipsis"
-                                   Margin="0,0,0,12" />
+                                   Margin="0,0,0,8" />
 
-                        <StackPanel Grid.Row="3" Orientation="Horizontal">
+                        <WrapPanel Grid.Row="3" Orientation="Horizontal">
                             <Button Content="{Binding L10n[Diff_Btn_LoadDumpB]}"
                                     Style="{StaticResource HeaderActionButtonStyle}"
+                                    Height="30"
+                                    Padding="10,0"
+                                    Margin="0,0,0,4"
                                     Command="{Binding LoadComparisonDumpBCommand}" />
-                        </StackPanel>
+                        </WrapPanel>
                     </Grid>
                 </Border>
             </Grid>
@@ -137,43 +172,55 @@
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="16,10"
-                    Margin="0,8,0,0">
+                    Padding="14,8"
+                    Margin="0,4,0,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Content="{Binding L10n[Diff_Btn_RunCompare]}"
                                 Style="{StaticResource FluentAccentButtonStyle}"
                                 Command="{Binding RunComparisonCommand}"
-                                Height="36"
-                                Padding="20,0"
-                                Margin="0,0,12,0" />
+                                Height="34"
+                                Padding="16,0"
+                                Margin="0,0,8,0" />
+
+                        <Button Content="{Binding L10n[Diff_Btn_Swap]}"
+                                Style="{StaticResource HeaderActionButtonStyle}"
+                                Command="{Binding SwapComparisonDumpsCommand}"
+                                Height="34"
+                                Padding="10,0"
+                                Margin="0,0,8,0"
+                                IsEnabled="{Binding CanRunComparison}" />
 
                         <Button Content="{Binding L10n[Diff_Btn_ExportReport]}"
                                 Style="{StaticResource HeaderActionButtonStyle}"
                                 Command="{Binding ExportComparisonReportCommand}"
-                                Height="36"
+                                Height="34"
+                                Padding="12,0"
                                 IsEnabled="{Binding HasComparisonResults}" />
                     </StackPanel>
 
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
-                        <TextBlock Text="Поддерживаются дампы AM4 (B550/X570) и AM5 (X670/B650/X870)"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   VerticalAlignment="Center" />
-                    </StackPanel>
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding L10n[Diff_PlatformsHint]}"
+                               ToolTip="{Binding L10n[Diff_PlatformsHint]}"
+                               FontSize="12"
+                               Margin="16,0,0,0"
+                               HorizontalAlignment="Right"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               VerticalAlignment="Center" />
                 </Grid>
             </Border>
         </StackPanel>
 
         <!-- SECTION 2 & 3: Summary Stats & Filters -->
-        <StackPanel Grid.Row="1" Margin="0,0,0,12" Visibility="{Binding HasComparisonResults, Converter={StaticResource BoolToVis}}">
+        <StackPanel Grid.Row="1" Margin="0,0,0,10" Visibility="{Binding HasComparisonResults, Converter={StaticResource BoolToVis}}">
             <!-- SECTION 2: Summary Stats Badges -->
-            <Grid Margin="0,0,0,12">
+            <Grid Margin="0,0,0,10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="8" />
@@ -186,73 +233,134 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Total Badge -->
-                <Border Grid.Column="0" Background="#242424" BorderBrush="#383838" BorderThickness="1" CornerRadius="6" Padding="12,8">
-                    <StackPanel>
-                        <TextBlock Text="Всего настроек" FontSize="11" Foreground="#9E9E9E" />
-                        <TextBlock Text="{Binding TotalComparedCount}" FontSize="18" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,2,0,0" />
-                    </StackPanel>
-                </Border>
+                <!-- Total Badge (clickable filter shortcut) -->
+                <Button Grid.Column="0"
+                        Command="{Binding SetComparisonFilterCommand}"
+                        CommandParameter="All"
+                        Cursor="Hand"
+                        Padding="0"
+                        HorizontalContentAlignment="Stretch"
+                        Background="Transparent"
+                        BorderThickness="0">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="#242424" BorderBrush="#383838" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding L10n[Diff_Stat_Total]}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="#9E9E9E" />
+                                    <TextBlock Text="{Binding TotalComparedCount}" FontSize="17" FontWeight="Bold" Foreground="#FFFFFF" Margin="0,1,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
 
-                <!-- Different Badge -->
-                <Border Grid.Column="2" Background="#321619" BorderBrush="#8A2A2B" BorderThickness="1" CornerRadius="6" Padding="12,8">
-                    <StackPanel>
-                        <TextBlock Text="Различаются" FontSize="11" Foreground="#FFA39E" />
-                        <TextBlock Text="{Binding DifferentCount}" FontSize="18" FontWeight="Bold" Foreground="#FF5252" Margin="0,2,0,0" />
-                    </StackPanel>
-                </Border>
+                <!-- Different Badge (clickable filter shortcut) -->
+                <Button Grid.Column="2"
+                        Command="{Binding SetComparisonFilterCommand}"
+                        CommandParameter="Different"
+                        Cursor="Hand"
+                        Padding="0"
+                        HorizontalContentAlignment="Stretch"
+                        Background="Transparent"
+                        BorderThickness="0">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="#321619" BorderBrush="#8A2A2B" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding L10n[Diff_Stat_Different]}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="#FFA39E" />
+                                    <TextBlock Text="{Binding DifferentCount}" FontSize="17" FontWeight="Bold" Foreground="#FF5252" Margin="0,1,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
 
-                <!-- Equal Badge -->
-                <Border Grid.Column="4" Background="#122B1B" BorderBrush="#236B3B" BorderThickness="1" CornerRadius="6" Padding="12,8">
-                    <StackPanel>
-                        <TextBlock Text="Совпадают" FontSize="11" Foreground="#86EFAC" />
-                        <TextBlock Text="{Binding EqualCount}" FontSize="18" FontWeight="Bold" Foreground="#4CAF50" Margin="0,2,0,0" />
-                    </StackPanel>
-                </Border>
+                <!-- Equal Badge (clickable filter shortcut) -->
+                <Button Grid.Column="4"
+                        Command="{Binding SetComparisonFilterCommand}"
+                        CommandParameter="Equal"
+                        Cursor="Hand"
+                        Padding="0"
+                        HorizontalContentAlignment="Stretch"
+                        Background="Transparent"
+                        BorderThickness="0">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="#122B1B" BorderBrush="#236B3B" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding L10n[Diff_Stat_Equal]}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="#86EFAC" />
+                                    <TextBlock Text="{Binding EqualCount}" FontSize="17" FontWeight="Bold" Foreground="#4CAF50" Margin="0,1,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
 
-                <!-- Only in A Badge -->
-                <Border Grid.Column="6" Background="#11263C" BorderBrush="#1D5D9B" BorderThickness="1" CornerRadius="6" Padding="12,8">
-                    <StackPanel>
-                        <TextBlock Text="Только в Профиле А" FontSize="11" Foreground="#93C5FD" />
-                        <TextBlock Text="{Binding OnlyInACount}" FontSize="18" FontWeight="Bold" Foreground="#40A9FF" Margin="0,2,0,0" />
-                    </StackPanel>
-                </Border>
+                <!-- Only in A Badge (clickable filter shortcut) -->
+                <Button Grid.Column="6"
+                        Command="{Binding SetComparisonFilterCommand}"
+                        CommandParameter="OnlyA"
+                        Cursor="Hand"
+                        Padding="0"
+                        HorizontalContentAlignment="Stretch"
+                        Background="Transparent"
+                        BorderThickness="0">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="#11263C" BorderBrush="#1D5D9B" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding L10n[Diff_Stat_OnlyA]}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="#93C5FD" />
+                                    <TextBlock Text="{Binding OnlyInACount}" FontSize="17" FontWeight="Bold" Foreground="#40A9FF" Margin="0,1,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
 
-                <!-- Only in B Badge -->
-                <Border Grid.Column="8" Background="#241838" BorderBrush="#6C3A82" BorderThickness="1" CornerRadius="6" Padding="12,8">
-                    <StackPanel>
-                        <TextBlock Text="Только в Профиле Б" FontSize="11" Foreground="#D8B4FE" />
-                        <TextBlock Text="{Binding OnlyInBCount}" FontSize="18" FontWeight="Bold" Foreground="#B37FEB" Margin="0,2,0,0" />
-                    </StackPanel>
-                </Border>
+                <!-- Only in B Badge (clickable filter shortcut) -->
+                <Button Grid.Column="8"
+                        Command="{Binding SetComparisonFilterCommand}"
+                        CommandParameter="OnlyB"
+                        Cursor="Hand"
+                        Padding="0"
+                        HorizontalContentAlignment="Stretch"
+                        Background="Transparent"
+                        BorderThickness="0">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="#241838" BorderBrush="#6C3A82" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding L10n[Diff_Stat_OnlyB]}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="#D8B4FE" />
+                                    <TextBlock Text="{Binding OnlyInBCount}" FontSize="17" FontWeight="Bold" Foreground="#B37FEB" Margin="0,1,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
             </Grid>
 
-            <!-- SECTION 3: Filter Chips & Search Bar -->
+            <!-- SECTION 3: Search Bar & Filter Chips (stacked cleanly so Search box never clips at 1300x820) -->
             <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="16,10">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Search Box -->
-                    <TextBox Grid.Column="0"
-                             Text="{Binding ComparisonSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                    Padding="12,10">
+                <StackPanel>
+                    <!-- Full-width Search Box -->
+                    <TextBox Text="{Binding ComparisonSearchQuery, UpdateSourceTrigger=PropertyChanged}"
                              ui:ControlHelper.PlaceholderText="{Binding L10n[Diff_SearchPlaceholder]}"
                              ui:ControlHelper.CornerRadius="6"
-                             Height="34"
-                             Margin="0,0,16,0" />
+                             Height="32"
+                             Margin="0,0,0,8" />
 
-                    <!-- Filter Pill Buttons -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="Все"
+                    <!-- Filter Pill Buttons WrapPanel -->
+                    <WrapPanel Orientation="Horizontal">
+                        <Button Content="{Binding L10n[Diff_Filter_All]}"
                                 Command="{Binding SetComparisonFilterCommand}"
                                 CommandParameter="All"
-                                Margin="0,0,6,0">
+                                Height="28"
+                                Padding="10,0"
+                                Margin="0,0,6,2">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource HeaderActionButtonStyle}">
                                     <Style.Triggers>
@@ -266,10 +374,12 @@
                             </Button.Style>
                         </Button>
 
-                        <Button Content="Только различия"
+                        <Button Content="{Binding L10n[Diff_Filter_Different]}"
                                 Command="{Binding SetComparisonFilterCommand}"
                                 CommandParameter="Different"
-                                Margin="0,0,6,0">
+                                Height="28"
+                                Padding="10,0"
+                                Margin="0,0,6,2">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource HeaderActionButtonStyle}">
                                     <Style.Triggers>
@@ -283,10 +393,12 @@
                             </Button.Style>
                         </Button>
 
-                        <Button Content="Совпадающие"
+                        <Button Content="{Binding L10n[Diff_Filter_Equal]}"
                                 Command="{Binding SetComparisonFilterCommand}"
                                 CommandParameter="Equal"
-                                Margin="0,0,6,0">
+                                Height="28"
+                                Padding="10,0"
+                                Margin="0,0,6,2">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource HeaderActionButtonStyle}">
                                     <Style.Triggers>
@@ -300,10 +412,12 @@
                             </Button.Style>
                         </Button>
 
-                        <Button Content="Только в А"
+                        <Button Content="{Binding L10n[Diff_Filter_OnlyA]}"
                                 Command="{Binding SetComparisonFilterCommand}"
                                 CommandParameter="OnlyA"
-                                Margin="0,0,6,0">
+                                Height="28"
+                                Padding="10,0"
+                                Margin="0,0,6,2">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource HeaderActionButtonStyle}">
                                     <Style.Triggers>
@@ -317,9 +431,12 @@
                             </Button.Style>
                         </Button>
 
-                        <Button Content="Только в Б"
+                        <Button Content="{Binding L10n[Diff_Filter_OnlyB]}"
                                 Command="{Binding SetComparisonFilterCommand}"
-                                CommandParameter="OnlyB">
+                                CommandParameter="OnlyB"
+                                Height="28"
+                                Padding="10,0"
+                                Margin="0,0,0,2">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource HeaderActionButtonStyle}">
                                     <Style.Triggers>
@@ -332,14 +449,15 @@
                                 </Style>
                             </Button.Style>
                         </Button>
-                    </StackPanel>
-                </Grid>
+                    </WrapPanel>
+                </StackPanel>
             </Border>
         </StackPanel>
 
         <!-- SECTION 4: Virtualized Table / ListView of compared settings -->
         <!-- Results ListView (shown when HasComparisonResults) -->
         <ListView Grid.Row="2"
+                  MinHeight="160"
                   ItemsSource="{Binding FilteredComparisonItems}"
                   Background="Transparent"
                   BorderThickness="0"
@@ -361,7 +479,7 @@
                     <Setter Property="Background" Value="Transparent" />
                     <Setter Property="BorderThickness" Value="0" />
                     <Setter Property="Padding" Value="0" />
-                    <Setter Property="Margin" Value="0,0,0,8" />
+                    <Setter Property="Margin" Value="0,0,12,8" />
                     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
                     <Setter Property="Template">
                         <Setter.Value>
@@ -444,8 +562,9 @@
                                     Padding="10,6"
                                     VerticalAlignment="Center">
                                 <StackPanel>
-                                    <TextBlock Text="Профиль А" FontSize="10" Foreground="#60CDFF" FontWeight="SemiBold" Margin="0,0,0,2" />
+                                    <TextBlock Text="{Binding DataContext.L10n[Diff_ProfileA_Short], RelativeSource={RelativeSource AncestorType=UserControl}}" FontSize="10" Foreground="#60CDFF" FontWeight="SemiBold" Margin="0,0,0,2" />
                                     <TextBlock Text="{Binding ValueA}"
+                                               ToolTip="{Binding ValueA}"
                                                FontSize="12"
                                                FontWeight="Medium"
                                                Foreground="#FFFFFF"
@@ -471,8 +590,9 @@
                                     Padding="10,6"
                                     VerticalAlignment="Center">
                                 <StackPanel>
-                                    <TextBlock Text="Профиль Б" FontSize="10" Foreground="#D8B4FE" FontWeight="SemiBold" Margin="0,0,0,2" />
+                                    <TextBlock Text="{Binding DataContext.L10n[Diff_ProfileB_Short], RelativeSource={RelativeSource AncestorType=UserControl}}" FontSize="10" Foreground="#D8B4FE" FontWeight="SemiBold" Margin="0,0,0,2" />
                                     <TextBlock Text="{Binding ValueB}"
+                                               ToolTip="{Binding ValueB}"
                                                FontSize="12"
                                                FontWeight="Medium"
                                                Foreground="#FFFFFF"
@@ -480,22 +600,52 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Status Badge -->
-                            <Border Grid.Column="8"
-                                    Background="{Binding StatusBackground}"
-                                    BorderBrush="{Binding StatusBorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="8,6"
-                                    HorizontalAlignment="Stretch"
-                                    VerticalAlignment="Center">
-                                <TextBlock Text="{Binding StatusBadgeText}"
-                                           FontSize="11"
-                                           FontWeight="SemiBold"
-                                           Foreground="{Binding StatusColor}"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
-                            </Border>
+                            <!-- Status Badge + Interactive "Apply from B" Action -->
+                            <StackPanel Grid.Column="8" VerticalAlignment="Center">
+                                <Border Background="{Binding StatusBackground}"
+                                        BorderBrush="{Binding StatusBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="8,5"
+                                        HorizontalAlignment="Stretch">
+                                    <TextBlock FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{Binding StatusColor}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="{Binding StatusBadgeText}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.L10n.IsEnglish, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                                        <Setter Property="Text" Value="{Binding StatusBadgeTextEn}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Border>
+
+                                <Button Content="{Binding DataContext.L10n[Diff_Btn_ApplyFromB], RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        Command="{Binding DataContext.ApplyComparisonValueFromBCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"
+                                        Height="24"
+                                        FontSize="10"
+                                        Padding="6,0"
+                                        Margin="0,5,0,0"
+                                        HorizontalAlignment="Stretch">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource HeaderActionButtonStyle}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CanApplyFromB}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
                         </Grid>
                     </Border>
                 </DataTemplate>
@@ -524,7 +674,7 @@
             </Border.Style>
             <StackPanel HorizontalAlignment="Center">
                 <TextBlock Text="🔍" FontSize="36" HorizontalAlignment="Center" Margin="0,0,0,12" />
-                <TextBlock Text="Сравнение двух дампов BIOS не запущено"
+                <TextBlock Text="{Binding L10n[Diff_NoResultsTitle]}"
                            FontSize="18"
                            FontWeight="Bold"
                            Foreground="#FFFFFF"
@@ -546,62 +696,62 @@
             </StackPanel>
         </Border>
 
-        <!-- SECTION 5: Bottom bar with Pending Changes toggle / Expander -->
+        <!-- SECTION 5: Bottom bar with Pending Changes Expander (collapsed by default so Comparison ListView always has full room) -->
         <Border Grid.Row="3"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
                 CornerRadius="8"
-                Padding="16,10"
-                Margin="0,12,0,0">
+                Padding="14,8"
+                Margin="0,10,0,0">
             <Expander Header="{Binding L10n[Diff_PendingChangesHeader]}"
-                      IsExpanded="{Binding HasModifiedItems, Mode=OneWay}"
+                      IsExpanded="False"
                       Foreground="#FFFFFF">
-                <StackPanel Margin="0,10,0,0">
+                <StackPanel Margin="0,8,0,0">
                     <!-- Actions Bar for Pending Changes -->
-                    <Grid Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <TextBlock Grid.Column="0"
-                                   Text="{Binding L10n[Diff_Summary]}"
+                    <StackPanel Margin="0,0,0,10">
+                        <TextBlock Text="{Binding L10n[Diff_Summary]}"
                                    FontSize="12"
-                                   VerticalAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,8"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <WrapPanel Orientation="Horizontal">
                             <Button Content="{Binding L10n[Btn_ExportDiffScript]}"
                                     Style="{StaticResource HeaderActionButtonStyle}"
-                                    Margin="0,0,8,0"
+                                    Height="32"
+                                    Margin="0,0,8,4"
                                     Command="{Binding ExportDiffScriptCommand}" />
 
                             <Button Content="{Binding L10n[Btn_ResetAll]}"
                                     Style="{StaticResource HeaderActionButtonStyle}"
-                                    Margin="0,0,8,0"
+                                    Height="32"
+                                    Margin="0,0,8,4"
                                     Command="{Binding ResetAllChangesCommand}" />
 
                             <Button Content="{Binding L10n[Btn_ApplyDiff]}"
                                     Style="{StaticResource FluentAccentButtonStyle}"
+                                    Height="32"
+                                    Margin="0,0,0,4"
                                     Command="{Binding ApplyChangesCommand}" />
-                        </StackPanel>
-                    </Grid>
+                        </WrapPanel>
+                    </StackPanel>
 
                     <!-- DataGrid of pending changes -->
                     <DataGrid ItemsSource="{Binding PendingDiffs}"
                               AutoGenerateColumns="False"
                               IsReadOnly="True"
+                              ColumnWidth="*"
                               HeadersVisibility="Column"
                               GridLinesVisibility="Horizontal"
-                              MaxHeight="220"
+                              MaxHeight="180"
                               Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="Token ID" Binding="{Binding TokenId}" Width="90" />
-                            <DataGridTextColumn Header="Offset" Binding="{Binding Offset}" Width="80" />
+                            <DataGridTextColumn Header="Token" Binding="{Binding TokenId}" Width="72" />
+                            <DataGridTextColumn Header="Offset" Binding="{Binding Offset}" Width="68" />
                             <DataGridTextColumn Header="Название параметра" Binding="{Binding Question}" Width="2*" />
-                            <DataGridTextColumn Header="Исходное значение" Binding="{Binding OldValue}" Width="*" />
-                            <DataGridTextColumn Header="Новое значение" Binding="{Binding NewValue}" Width="*" />
+                            <DataGridTextColumn Header="Исходное" Binding="{Binding OldValue}" Width="1.1*" />
+                            <DataGridTextColumn Header="Новое" Binding="{Binding NewValue}" Width="1.1*" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </StackPanel>
