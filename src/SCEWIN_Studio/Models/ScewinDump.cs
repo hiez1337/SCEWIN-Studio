@@ -11,6 +11,7 @@ public class ScewinDump
     public string? CreatedDate { get; set; }
     public List<string> HeaderComments { get; set; } = new();
     public List<ScewinToken> Tokens { get; set; } = new();
+    public DumpBoardIdentity BoardIdentity { get; set; } = new();
     public DateTime LoadedAt { get; set; } = DateTime.Now;
 
     public int TotalTokens => Tokens.Count;

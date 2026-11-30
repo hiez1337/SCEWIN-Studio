@@ -68,11 +68,15 @@
                         </Grid.ColumnDefinitions>
 
                         <!-- Motherboard -->
-                        <Border Grid.Column="0" Background="{DynamicResource ControlFillColorDefaultBrush}" Padding="10,8" CornerRadius="6">
+                        <Border Grid.Column="0"
+                                Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                Padding="10,8"
+                                CornerRadius="6"
+                                ToolTip="{Binding MotherboardToolTip}">
                             <StackPanel>
                                 <TextBlock Text="{Binding L10n[Dash_Motherboard]}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                                 <TextBlock Text="{Binding MotherboardSummary}"
-                                           ToolTip="{Binding MotherboardSummary}"
+                                           ToolTip="{Binding MotherboardToolTip}"
                                            FontWeight="SemiBold"
                                            FontSize="12"
                                            Margin="0,2,0,0"

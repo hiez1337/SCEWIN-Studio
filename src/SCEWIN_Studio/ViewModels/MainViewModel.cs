@@ -28,6 +28,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly ISettingsService _settingsService;
     private readonly IScewinDownloader _downloader;
     private readonly IDumpComparer _dumpComparer;
+    private readonly ISystemHardwareService _hardwareService;
     private volatile bool _disposed;
     private int _loadingOperationsCount;
     private bool _isApplyingDetectionResult;
@@ -61,7 +62,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private string _currentNavView = "Dashboard";
 
     [ObservableProperty]
+    private SystemHardwareInfo _localHardware = new();
+
+    [ObservableProperty]
     private string _motherboardSummary = "Системная плата (UEFI BIOS)";
+
+    [ObservableProperty]
+    private string _motherboardToolTip = string.Empty;
 
     [ObservableProperty]
     private string _navSearchQuery = string.Empty;
@@ -331,7 +338,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         new SettingsService(),
         new ScewinDownloader(),
         LocalizationService.Instance,
-        new DumpComparer())
+        new DumpComparer(),
+        new SystemHardwareService())
     {
     }
 
@@ -342,7 +350,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ISettingsService settingsService,
         IScewinDownloader downloader,
         ILocalizationService l10n,
-        IDumpComparer? dumpComparer = null)
+        IDumpComparer? dumpComparer = null,
+        ISystemHardwareService? hardwareService = null)
     {
         _parser = parser;
         _detector = detector;
@@ -350,6 +359,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _settingsService = settingsService;
         _downloader = downloader;
         _dumpComparer = dumpComparer ?? new DumpComparer();
+        _hardwareService = hardwareService ?? new SystemHardwareService();
         L10n = l10n;
 
         L10n.LanguageChanged += OnLanguageChanged;
@@ -1031,7 +1041,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 var result = await _runner.ExportNvramAsync(ScewinPath, saveDialog.FileName);
                 if (result.success && File.Exists(saveDialog.FileName))
                 {
+                    var localHw = _hardwareService.GetLocalHardwareInfo();
+                    DumpBoardIdentifier.TryPrependMetadataToFile(saveDialog.FileName, localHw);
                     await LoadDumpFromFileAsync(saveDialog.FileName);
+                    RegisterLocalBoardCrc(CurrentDump, localHw);
                     MessageBox.Show(L10n["Dialog_ExportSuccess"], "Success", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 else
@@ -1259,90 +1272,158 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void UpdateMotherboardSummary()
     {
-        string boardName = string.Empty;
-        string biosText = string.Empty;
+        var hw = _hardwareService.GetLocalHardwareInfo();
+        LocalHardware = hw;
 
-        try
+        var localBoard = !string.IsNullOrWhiteSpace(hw.DisplayBoardName)
+            ? hw.DisplayBoardName
+            : (L10n.IsRussian ? "Системная плата" : "System Motherboard");
+        var localBios = hw.DisplayBios;
+
+        ResolveDumpBoardIdentity(CurrentDump);
+
+        if (CurrentDump == null)
         {
-            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
-            if (key != null)
+            var noDumpText = L10n.IsRussian ? "Дамп не загружен" : "No dump loaded";
+            MotherboardSummary = $"{localBoard} ({localBios} | {noDumpText})";
+            MotherboardToolTip = BuildMotherboardToolTip(hw, null);
+            return;
+        }
+
+        var crcText = !string.IsNullOrWhiteSpace(CurrentDump.HiiCrc32)
+            ? $"CRC32: {CurrentDump.HiiCrc32}"
+            : (L10n.IsRussian ? "CRC32 неизвестен" : "CRC32 unknown");
+
+        var id = CurrentDump.BoardIdentity;
+        if (id.HasExactBoardName)
+        {
+            var biosPart = !string.IsNullOrWhiteSpace(id.EffectiveBiosVersion)
+                ? $"BIOS {id.EffectiveBiosVersion}"
+                : localBios;
+            MotherboardSummary = $"{id.BoardName} ({biosPart} | {crcText})";
+        }
+        else
+        {
+            var fp = id.GetFingerprintLabel();
+            var dumpPrefix = L10n.IsRussian ? "Дамп" : "Dump";
+            var biosPart = !string.IsNullOrWhiteSpace(id.EffectiveBiosVersion)
+                ? $"BIOS {id.EffectiveBiosVersion} | "
+                : string.Empty;
+
+            MotherboardSummary = !string.IsNullOrWhiteSpace(fp)
+                ? $"{dumpPrefix}: {fp} ({biosPart}{crcText})"
+                : $"{localBoard} ({biosPart}{crcText})";
+        }
+
+        MotherboardToolTip = BuildMotherboardToolTip(hw, CurrentDump);
+    }
+
+    private void RegisterLocalBoardCrc(ScewinDump? dump, SystemHardwareInfo hw)
+    {
+        if (dump == null || string.IsNullOrWhiteSpace(dump.HiiCrc32) || string.IsNullOrWhiteSpace(hw.DisplayBoardName))
+        {
+            return;
+        }
+
+        var crcKey = dump.HiiCrc32.Trim().ToUpperInvariant();
+        _settingsService.Settings.KnownBoardsByCrc32 ??= new Dictionary<string, KnownBoardProfile>();
+        _settingsService.Settings.KnownBoardsByCrc32[crcKey] = KnownBoardProfile.FromHardware(hw);
+        _settingsService.Save();
+        ResolveDumpBoardIdentity(dump);
+        UpdateMotherboardSummary();
+    }
+
+    private void ResolveDumpBoardIdentity(ScewinDump? dump)
+    {
+        if (dump == null)
+        {
+            return;
+        }
+
+        var id = dump.BoardIdentity;
+        if (id.HasExactBoardName || string.IsNullOrWhiteSpace(dump.HiiCrc32))
+        {
+            return;
+        }
+
+        var known = _settingsService.Settings.KnownBoardsByCrc32;
+        if (known == null || known.Count == 0)
+        {
+            return;
+        }
+
+        var crcKey = dump.HiiCrc32.Trim();
+        KnownBoardProfile? matched = null;
+        if (!known.TryGetValue(crcKey, out matched))
+        {
+            var kv = known.FirstOrDefault(p => p.Key.Equals(crcKey, StringComparison.OrdinalIgnoreCase));
+            matched = kv.Value;
+        }
+
+        if (matched != null && !string.IsNullOrWhiteSpace(matched.BoardName))
+        {
+            id.BoardName = matched.BoardName;
+            id.BoardRevision = matched.BoardRevision;
+            id.BiosVersion = matched.BiosVersion;
+            id.BiosReleaseDate = matched.BiosReleaseDate;
+            id.CpuName = matched.CpuName;
+            id.Source = DumpIdentitySource.LocalCrcMatch;
+        }
+    }
+
+    private string BuildMotherboardToolTip(SystemHardwareInfo hw, ScewinDump? dump)
+    {
+        var lines = new List<string>();
+        var localTitle = L10n.IsRussian ? "Текущий ПК" : "Current PC";
+        var boardDetail = !string.IsNullOrWhiteSpace(hw.DetailedBoardName)
+            ? hw.DetailedBoardName
+            : (L10n.IsRussian ? "Системная плата" : "System Motherboard");
+
+        lines.Add($"{localTitle} ({hw.Source}): {boardDetail}");
+        lines.Add($"BIOS: {hw.DetailedBios}");
+
+        if (!string.IsNullOrWhiteSpace(hw.CpuName))
+        {
+            lines.Add($"CPU: {hw.CpuName}");
+        }
+
+        if (dump != null)
+        {
+            lines.Add(string.Empty);
+            var id = dump.BoardIdentity;
+            var dumpTitle = L10n.IsRussian ? "Загруженный NVRAM-дамп" : "Loaded NVRAM Dump";
+            var sourceNote = id.Source switch
             {
-                var mfr = key.GetValue("BaseBoardManufacturer")?.ToString()?.Trim() ?? "";
-                if (string.IsNullOrEmpty(mfr) || mfr.Contains("To be filled", StringComparison.OrdinalIgnoreCase))
-                {
-                    mfr = key.GetValue("SystemManufacturer")?.ToString()?.Trim() ?? "";
-                }
+                DumpIdentitySource.ExactMetadata => L10n.IsRussian ? "метаданные SCEWIN Studio" : "SCEWIN Studio metadata",
+                DumpIdentitySource.LocalCrcMatch => L10n.IsRussian ? "совпадение по HII CRC32" : "matched via HII CRC32",
+                DumpIdentitySource.TokenFingerprint => L10n.IsRussian ? "определено по токенам NVRAM" : "inferred from NVRAM tokens",
+                _ => L10n.IsRussian ? "без сигнатуры платы" : "no board signature"
+            };
 
-                var prod = key.GetValue("BaseBoardProduct")?.ToString()?.Trim() ?? "";
-                if (string.IsNullOrEmpty(prod) || prod.Contains("To be filled", StringComparison.OrdinalIgnoreCase))
-                {
-                    prod = key.GetValue("SystemProductName")?.ToString()?.Trim() ?? "";
-                }
+            lines.Add($"{dumpTitle} ({sourceNote}):");
+            lines.Add($"  {id.GetShortDisplayLabel(L10n.IsRussian)}");
 
-                var ver = key.GetValue("BIOSVersion")?.ToString()?.Trim() ?? "";
+            var fp = id.GetFingerprintLabel();
+            if (id.HasExactBoardName && !string.IsNullOrWhiteSpace(fp))
+            {
+                lines.Add($"  {(L10n.IsRussian ? "Платформа" : "Platform")}: {fp}");
+            }
 
-                // Normalize vendor names
-                string cleanMfr = mfr switch
-                {
-                    var s when s.Contains("ASUSTeK", StringComparison.OrdinalIgnoreCase) || s.Contains("ASUS", StringComparison.OrdinalIgnoreCase) => "ASUS",
-                    var s when s.Contains("Micro-Star", StringComparison.OrdinalIgnoreCase) || s.Contains("MSI", StringComparison.OrdinalIgnoreCase) => "MSI",
-                    var s when s.Contains("Gigabyte", StringComparison.OrdinalIgnoreCase) => "GIGABYTE",
-                    var s when s.Contains("ASRock", StringComparison.OrdinalIgnoreCase) => "ASRock",
-                    var s when s.Contains("EVGA", StringComparison.OrdinalIgnoreCase) => "EVGA",
-                    var s when s.Contains("NZXT", StringComparison.OrdinalIgnoreCase) => "NZXT",
-                    var s when s.Contains("Colorful", StringComparison.OrdinalIgnoreCase) => "COLORFUL",
-                    var s when s.Contains("Biostar", StringComparison.OrdinalIgnoreCase) => "BIOSTAR",
-                    _ => mfr
-                };
+            if (!string.IsNullOrWhiteSpace(id.EffectiveBiosVersion))
+            {
+                var biosLine = !string.IsNullOrWhiteSpace(id.BiosReleaseDate)
+                    ? $"{id.EffectiveBiosVersion} ({id.BiosReleaseDate})"
+                    : id.EffectiveBiosVersion;
+                lines.Add($"  BIOS: {biosLine}");
+            }
 
-                // Clean product name (e.g. "MPG B550 GAMING PLUS (MS-7C56)" -> "MPG B550 GAMING PLUS")
-                string cleanProd = prod;
-                if (cleanProd.Contains("MS-") && cleanProd.Contains("("))
-                {
-                    cleanProd = cleanProd.Split('(')[0].Trim();
-                }
-
-                if (!string.IsNullOrEmpty(cleanProd))
-                {
-                    if (!string.IsNullOrEmpty(cleanMfr) &&
-                        !cleanProd.StartsWith(cleanMfr, StringComparison.OrdinalIgnoreCase) &&
-                        !cleanMfr.Contains("To be filled", StringComparison.OrdinalIgnoreCase))
-                    {
-                        boardName = $"{cleanMfr} {cleanProd}";
-                    }
-                    else
-                    {
-                        boardName = cleanProd;
-                    }
-                }
-                else if (!string.IsNullOrEmpty(cleanMfr) && !cleanMfr.Contains("To be filled", StringComparison.OrdinalIgnoreCase))
-                {
-                    boardName = cleanMfr;
-                }
-
-                if (!string.IsNullOrEmpty(ver) && !ver.Contains("To be filled", StringComparison.OrdinalIgnoreCase))
-                {
-                    biosText = $"BIOS {ver}";
-                }
+            if (!string.IsNullOrWhiteSpace(dump.HiiCrc32))
+            {
+                lines.Add($"  HII CRC32: {dump.HiiCrc32}");
             }
         }
-        catch { }
 
-        if (string.IsNullOrEmpty(boardName) || boardName.Contains("To be filled", StringComparison.OrdinalIgnoreCase))
-        {
-            boardName = "Системная плата";
-        }
-
-        if (string.IsNullOrEmpty(biosText))
-        {
-            biosText = "UEFI BIOS";
-        }
-
-        var crcInfo = CurrentDump != null
-            ? $"CRC32: {CurrentDump.HiiCrc32}"
-            : (L10n.IsRussian ? "Дамп не загружен" : "No dump loaded");
-
-        MotherboardSummary = $"{boardName} ({biosText} | {crcInfo})";
+        return string.Join(Environment.NewLine, lines);
     }
 
     [RelayCommand]
@@ -2387,17 +2468,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private string FormatDumpSummary(ScewinDump? dump, string path)
     {
         if (dump == null) return L10n["Diff_DumpNotLoaded"];
+        ResolveDumpBoardIdentity(dump);
+
         var effectivePath = !string.IsNullOrWhiteSpace(path) ? path : dump.FilePath;
         var fileName = !string.IsNullOrWhiteSpace(effectivePath)
             ? Path.GetFileName(effectivePath)
             : (L10n.IsRussian ? "Дамп NVRAM" : "NVRAM Dump");
+        var boardTag = dump.BoardIdentity.GetComparisonTag();
         var tokenCount = L10n.IsRussian
             ? $"{dump.Tokens.Count} параметров"
             : $"{dump.Tokens.Count} settings";
         var crc = !string.IsNullOrEmpty(dump.HiiCrc32) ? $"CRC32: {dump.HiiCrc32}" : string.Empty;
         var ver = !string.IsNullOrEmpty(dump.UtilityVersion) ? $"AMI v{dump.UtilityVersion}" : string.Empty;
 
-        var parts = new List<string> { fileName, tokenCount };
+        var parts = new List<string> { fileName };
+        if (!string.IsNullOrEmpty(boardTag)) parts.Add(boardTag);
+        parts.Add(tokenCount);
         if (!string.IsNullOrEmpty(crc)) parts.Add(crc);
         if (!string.IsNullOrEmpty(ver)) parts.Add(ver);
         return string.Join(" • ", parts);

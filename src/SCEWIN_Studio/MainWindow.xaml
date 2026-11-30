@@ -109,7 +109,8 @@
                         BorderThickness="1"
                         Margin="16,0,16,0"
                         HorizontalAlignment="Left"
-                        VerticalAlignment="Center">
+                        VerticalAlignment="Center"
+                        ToolTip="{Binding MotherboardToolTip}">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="&#xE765;"
                                    FontFamily="Segoe MDL2 Assets"
