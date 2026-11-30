@@ -68,6 +68,18 @@ jobs:
           # Compress Framework-Dependent release
           Compress-Archive -Path ./publish/framework-dependent/* -DestinationPath ./release-assets/SCEWIN_Studio_win-x64_FrameworkDependent.zip -Force
 
+          # Generate SHA-256 checksums for all release assets
+          $assetFiles = @(
+            "SCEWIN_Studio.exe",
+            "SCEWIN_Studio_win-x64_SelfContained.zip",
+            "SCEWIN_Studio_win-x64_FrameworkDependent.zip"
+          )
+          $hashLines = foreach ($f in $assetFiles) {
+            $h = (Get-FileHash -Path "./release-assets/$f" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $f"
+          }
+          Set-Content -Path ./release-assets/SHA256SUMS.txt -Value ($hashLines -join "`n") -Encoding utf8NoBOM
+
       - name: Determine Release Tag
         id: release_tag
         shell: pwsh
@@ -95,9 +107,19 @@ jobs:
             $pattern = "(?ms)^## \[$escapedTag\].*?(?=^## \[|\z)"
             $m = [regex]::Match($content, $pattern)
             if ($m.Success) {
-              $section = $m.Value.Trim()
-              $footer = "`n`n---`n### Distribution Packages`n- **``SCEWIN_Studio.exe``**: Portable single-file executable (self-contained, no .NET runtime required).`n- **``SCEWIN_Studio_win-x64_SelfContained.zip``**: Complete portable bundle.`n- **``SCEWIN_Studio_win-x64_FrameworkDependent.zip``**: Lightweight bundle (requires .NET 8 Desktop Runtime)."
-              Set-Content -Path $notesPath -Value ($section + $footer) -Encoding UTF8
+              $section = $m.Value.Trim() -replace "(?m)\r?\n---\s*$", ""
+              $shaContent = if (Test-Path "./release-assets/SHA256SUMS.txt") { (Get-Content "./release-assets/SHA256SUMS.txt" -Raw).Trim() } else { "" }
+              $shaBlock = if ($shaContent) { "`n`n### Проверка контрольных сумм (SHA-256)`n`n``````text`n$shaContent`n``````" } else { "" }
+              $footerLines = @(
+                "",
+                "---",
+                "### Варианты сборки",
+                '- **`SCEWIN_Studio.exe`**: автономный однофайловый EXE (включает `.NET 8` и встроенный комплект AMI — рекомендуется).',
+                '- **`SCEWIN_Studio_win-x64_SelfContained.zip`**: портативный архив без необходимости установки `.NET`.',
+                '- **`SCEWIN_Studio_win-x64_FrameworkDependent.zip`**: компактный архив (требует установленный `.NET 8 Desktop Runtime`).'
+              )
+              $footer = $footerLines -join "`n"
+              Set-Content -Path $notesPath -Value ($section + "`n" + $footer + $shaBlock) -Encoding UTF8
             }
           }
           if (-not (Test-Path $notesPath)) {
@@ -118,3 +140,4 @@ jobs:
             ./release-assets/SCEWIN_Studio.exe
             ./release-assets/SCEWIN_Studio_win-x64_SelfContained.zip
             ./release-assets/SCEWIN_Studio_win-x64_FrameworkDependent.zip
+            ./release-assets/SHA256SUMS.txt

@@ -1,4 +1,4 @@
-# ⚡ SCEWIN Studio (WPF · v2.1.0)
+# ⚡ SCEWIN Studio (WPF · v2.1.1)
 
 <div align="center">
   <img src="docs/screenshots/showcase_github.png" width="100%" alt="SCEWIN Studio v2.1 Showcase" />
