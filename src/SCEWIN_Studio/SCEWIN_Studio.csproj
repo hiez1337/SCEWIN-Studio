@@ -14,6 +14,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="SCEWIN_Studio.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Resource Include="Resources\app_icon.ico" />
     <Resource Include="Resources\app_icon.png" />
   </ItemGroup>

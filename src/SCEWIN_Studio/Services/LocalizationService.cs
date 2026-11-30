@@ -9,8 +9,8 @@ namespace SCEWIN_Studio.Services;
 
 public class LocalizationService : ILocalizationService
 {
-    private static LocalizationService? _instance;
-    public static LocalizationService Instance => _instance ??= new LocalizationService();
+    private static readonly Lazy<LocalizationService> s_instance = new(() => new LocalizationService());
+    public static LocalizationService Instance => s_instance.Value;
 
     private readonly Dictionary<string, string> _ruStrings = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _enStrings = new(StringComparer.OrdinalIgnoreCase);
@@ -25,6 +25,7 @@ public class LocalizationService : ILocalizationService
         get => _currentLanguage;
         set
         {
+            if (string.IsNullOrWhiteSpace(value)) return;
             if (_currentLanguage != value)
             {
                 _currentLanguage = value;
@@ -84,28 +85,34 @@ public class LocalizationService : ILocalizationService
         }
 
         // 2. Embedded resource fallback if available
-        var assembly = Assembly.GetExecutingAssembly();
-        var resName = $"{assembly.GetName().Name}.Resources.{fileName}";
-        using var stream = assembly.GetManifestResourceStream(resName);
-        if (stream != null)
+        try
         {
-            using var reader = new StreamReader(stream);
-            var json = reader.ReadToEnd();
-            var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
-            if (parsed != null)
+            var assembly = Assembly.GetExecutingAssembly();
+            var resName = $"{assembly.GetName().Name}.Resources.{fileName}";
+            using var stream = assembly.GetManifestResourceStream(resName);
+            if (stream != null)
             {
-                foreach (var kvp in parsed)
+                using var reader = new StreamReader(stream);
+                var json = reader.ReadToEnd();
+                var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
+                if (parsed != null)
                 {
-                    target[kvp.Key] = kvp.Value;
+                    foreach (var kvp in parsed)
+                    {
+                        target[kvp.Key] = kvp.Value;
+                    }
                 }
             }
         }
+        catch { }
     }
 
     public string this[string key]
     {
         get
         {
+            if (string.IsNullOrEmpty(key)) return string.Empty;
+
             var dict = IsRussian ? _ruStrings : _enStrings;
             if (dict.TryGetValue(key, out var val)) return val;
 

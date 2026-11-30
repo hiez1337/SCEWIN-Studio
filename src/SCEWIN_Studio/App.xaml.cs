@@ -14,6 +14,7 @@ namespace SCEWIN_Studio;
 public partial class App : Application
 {
     public const string CrashLogFileName = "crash_startup.log";
+    private static readonly object s_crashLogLock = new();
 
     public App()
     {
@@ -101,7 +102,7 @@ public partial class App : Application
 
             try
             {
-                var identity = WindowsIdentity.GetCurrent();
+                using var identity = WindowsIdentity.GetCurrent();
                 var principal = new WindowsPrincipal(identity);
                 sb.AppendLine($"Is Administrator: {principal.IsInRole(WindowsBuiltInRole.Administrator)}");
             }
@@ -130,14 +131,25 @@ public partial class App : Application
             sb.AppendLine("================================================================================\n");
 
             var logPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, CrashLogFileName);
-            File.AppendAllText(logPath, sb.ToString(), Encoding.UTF8);
+            lock (s_crashLogLock)
+            {
+                File.AppendAllText(logPath, sb.ToString(), Encoding.UTF8);
+            }
         }
         catch
         {
             try
             {
-                var fallbackPath = Path.Combine(Path.GetTempPath(), "SCEWIN_Studio_" + CrashLogFileName);
-                File.AppendAllText(fallbackPath, $"[{DateTime.Now}] Crash logging in context: {context}\n{ex}\n", Encoding.UTF8);
+                // Use per-user LocalAppData instead of shared %TEMP% to avoid symlink races when elevated
+                var fallbackDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "SCEWIN_Studio");
+                Directory.CreateDirectory(fallbackDir);
+                var fallbackPath = Path.Combine(fallbackDir, CrashLogFileName);
+                lock (s_crashLogLock)
+                {
+                    File.AppendAllText(fallbackPath, $"[{DateTime.Now}] Crash logging in context: {context}\n{ex}\n", Encoding.UTF8);
+                }
             }
             catch
             {

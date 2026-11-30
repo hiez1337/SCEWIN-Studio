@@ -48,21 +48,45 @@ public class ScewinDetector : IScewinDetector
         });
     }
 
+    private const int MaxDirectoriesToScan = 500;
+
     public DetectionResult ValidatePath(string path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        if (string.IsNullOrWhiteSpace(path))
         {
             return new DetectionResult { Found = false, Details = "File does not exist" };
         }
 
-        var dir = Path.GetDirectoryName(path) ?? "";
-        bool hasFldrv = File.Exists(Path.Combine(dir, "amifldrv64.sys"));
-        bool hasGendrv = File.Exists(Path.Combine(dir, "amigendrv64.sys"));
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(path);
+        }
+        catch
+        {
+            return new DetectionResult { Found = false, Details = "Invalid file path" };
+        }
+
+        if (!File.Exists(fullPath))
+        {
+            return new DetectionResult { Found = false, Details = "File does not exist" };
+        }
+
+        if (!fullPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return new DetectionResult { Found = false, Details = "Selected file is not an executable (.exe)" };
+        }
+
+        var dir = Path.GetDirectoryName(fullPath) ?? "";
+        var fldrvPath = Path.Combine(dir, "amifldrv64.sys");
+        var gendrvPath = Path.Combine(dir, "amigendrv64.sys");
+        bool hasFldrv = File.Exists(fldrvPath) && new FileInfo(fldrvPath).Length > 0;
+        bool hasGendrv = File.Exists(gendrvPath) && new FileInfo(gendrvPath).Length > 0;
 
         string version = "Unknown";
         try
         {
-            var info = FileVersionInfo.GetVersionInfo(path);
+            var info = FileVersionInfo.GetVersionInfo(fullPath);
             if (!string.IsNullOrEmpty(info.FileVersion)) version = info.FileVersion;
             else if (!string.IsNullOrEmpty(info.ProductVersion)) version = info.ProductVersion;
         }
@@ -71,7 +95,7 @@ public class ScewinDetector : IScewinDetector
         return new DetectionResult
         {
             Found = true,
-            ExePath = Path.GetFullPath(path),
+            ExePath = fullPath,
             Version = version,
             HasAmiFldrv = hasFldrv,
             HasAmiGendrv = hasGendrv,
@@ -83,6 +107,7 @@ public class ScewinDetector : IScewinDetector
     {
         var list = new List<string>();
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        int scannedDirs = 0;
 
         // 1. App local folder (provisioned or bundled)
         var baseDir = AppDomain.CurrentDomain.BaseDirectory;
@@ -96,42 +121,19 @@ public class ScewinDetector : IScewinDetector
         }
         catch { }
 
-        // 2. User Downloads and Desktop/Documents
-        if (!string.IsNullOrEmpty(userProfile))
-        {
-            var knownScehub = Path.Combine(userProfile, "Downloads", "Скрипты и Конфиги", "SCEHUB-main", "SCEHUB-main", "SCEWIN", "5.05.01.0002", "SCEWIN_64.exe");
-            list.Add(knownScehub);
-
-            ScanFolderForScewin(Path.Combine(userProfile, "Downloads"), list, maxDepth: 4);
-            ScanFolderForScewin(Path.Combine(userProfile, "Desktop"), list, maxDepth: 2);
-            ScanFolderForScewin(Path.Combine(userProfile, "Documents"), list, maxDepth: 2);
-        }
-
-        // 3. Dynamic drive discovery for common tools and redirected folders
+        // 2. Fixed drive standard tool directories
         try
         {
-            foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady))
+            foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType == DriveType.Fixed))
             {
                 var driveRoot = drive.RootDirectory.FullName;
                 list.Add(Path.Combine(driveRoot, "SCEWIN", "SCEWIN_64.exe"));
                 list.Add(Path.Combine(driveRoot, "Tools", "SCEWIN", "SCEWIN_64.exe"));
-                
-                var scehubPath = Path.Combine(driveRoot, "Downloads", "Скрипты и Конфиги", "SCEHUB-main", "SCEHUB-main", "SCEWIN", "5.05.01.0002", "SCEWIN_64.exe");
-                if (File.Exists(scehubPath))
-                {
-                    list.Add(scehubPath);
-                }
-
-                var driveDownloads = Path.Combine(driveRoot, "Downloads");
-                if (Directory.Exists(driveDownloads) && !string.Equals(driveDownloads, Path.Combine(userProfile, "Downloads"), StringComparison.OrdinalIgnoreCase))
-                {
-                    ScanFolderForScewin(driveDownloads, list, maxDepth: 3);
-                }
             }
         }
         catch { }
 
-        // 6. PATH environment variable
+        // 3. PATH environment variable
         var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
         foreach (var p in pathEnv.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -146,15 +148,31 @@ public class ScewinDetector : IScewinDetector
             catch { }
         }
 
+        // 4. Bounded fallback scan of User Downloads/Desktop/Documents (skipping symlinks/junctions)
+        if (!string.IsNullOrEmpty(userProfile))
+        {
+            ScanFolderForScewin(Path.Combine(userProfile, "Downloads"), list, maxDepth: 4, ref scannedDirs);
+            ScanFolderForScewin(Path.Combine(userProfile, "Desktop"), list, maxDepth: 2, ref scannedDirs);
+            ScanFolderForScewin(Path.Combine(userProfile, "Documents"), list, maxDepth: 2, ref scannedDirs);
+        }
+
         return list.Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
-    private static void ScanFolderForScewin(string root, List<string> results, int maxDepth, int currentDepth = 0)
+    private static void ScanFolderForScewin(string root, List<string> results, int maxDepth, ref int scannedDirs, int currentDepth = 0)
     {
-        if (currentDepth > maxDepth || !Directory.Exists(root)) return;
+        if (currentDepth > maxDepth || scannedDirs >= MaxDirectoriesToScan || !Directory.Exists(root)) return;
 
         try
         {
+            var rootAttrs = File.GetAttributes(root);
+            if ((rootAttrs & FileAttributes.ReparsePoint) != 0)
+            {
+                return;
+            }
+
+            scannedDirs++;
+
             foreach (var file in Directory.EnumerateFiles(root, "SCEWIN*.exe", SearchOption.TopDirectoryOnly))
             {
                 results.Add(file);
@@ -162,12 +180,14 @@ public class ScewinDetector : IScewinDetector
 
             foreach (var sub in Directory.EnumerateDirectories(root))
             {
+                if (scannedDirs >= MaxDirectoriesToScan) break;
+
                 var name = Path.GetFileName(sub);
                 // Filter out non-relevant large directories
                 if (name.StartsWith(".") || name.Equals("node_modules", StringComparison.OrdinalIgnoreCase) || name.Equals("AppData", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                ScanFolderForScewin(sub, results, maxDepth, currentDepth + 1);
+                ScanFolderForScewin(sub, results, maxDepth, ref scannedDirs, currentDepth + 1);
             }
         }
         catch { }

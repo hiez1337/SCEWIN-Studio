@@ -53,19 +53,23 @@ public class ObservableRangeCollection<T> : ObservableCollection<T>
     {
         ArgumentNullException.ThrowIfNull(collection);
 
-        var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher != null && !dispatcher.CheckAccess())
-        {
-            dispatcher.Invoke(() => ReplaceRange(collection));
-            return;
-        }
-
         if (ReferenceEquals(collection, this))
         {
             return;
         }
 
         var itemsToAdd = collection as IReadOnlyCollection<T> ?? collection.ToList();
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher != null && !dispatcher.CheckAccess())
+        {
+            if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            {
+                return;
+            }
+            dispatcher.Invoke(() => ReplaceRange(itemsToAdd));
+            return;
+        }
 
         _suppressNotification = true;
         try
@@ -106,16 +110,24 @@ public class ObservableRangeCollection<T> : ObservableCollection<T>
     {
         ArgumentNullException.ThrowIfNull(collection);
 
-        var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher != null && !dispatcher.CheckAccess())
+        // Snapshot if self-referenced or non-materialized to avoid collection-modified exceptions
+        var itemsToAdd = ReferenceEquals(collection, this)
+            ? new List<T>(this)
+            : (collection as IReadOnlyCollection<T> ?? collection.ToList());
+
+        if (itemsToAdd.Count == 0)
         {
-            dispatcher.Invoke(() => AddRange(collection));
             return;
         }
 
-        var itemsToAdd = collection as IReadOnlyCollection<T> ?? collection.ToList();
-        if (itemsToAdd.Count == 0)
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher != null && !dispatcher.CheckAccess())
         {
+            if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            {
+                return;
+            }
+            dispatcher.Invoke(() => AddRange(itemsToAdd));
             return;
         }
 

@@ -202,26 +202,40 @@ public class DumpComparer : IDumpComparer
             }
         }
 
-        // Numeric equivalence (e.g. "0x0" vs "0", "01" vs "1")
+        // Numeric equivalence (e.g. "0x0" vs "0", "0x10" vs "16", "01" vs "1", while "0x10" != "10")
         if (!a.HasOptions && !b.HasOptions)
         {
-            var cleanA = valA.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? valA.Substring(2) : valA;
-            var cleanB = valB.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? valB.Substring(2) : valB;
-
-            if (long.TryParse(cleanA, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hexA) &&
-                long.TryParse(cleanB, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hexB))
+            if (TryParseNumericValue(valA, out var numA) && TryParseNumericValue(valB, out var numB))
             {
-                if (hexA == hexB) return true;
-            }
-
-            if (long.TryParse(valA, NumberStyles.Integer, CultureInfo.InvariantCulture, out var decA) &&
-                long.TryParse(valB, NumberStyles.Integer, CultureInfo.InvariantCulture, out var decB))
-            {
-                if (decA == decB) return true;
+                if (numA == numB) return true;
             }
         }
 
         return false;
+    }
+
+    private static bool TryParseNumericValue(string raw, out long value)
+    {
+        value = 0;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+
+        var trimmed = raw.Trim().Trim('<', '>').Trim();
+        if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            return long.TryParse(trimmed.Substring(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
+        }
+
+        if (trimmed.EndsWith("h", StringComparison.OrdinalIgnoreCase) && trimmed.Length > 1)
+        {
+            return long.TryParse(trimmed.Substring(0, trimmed.Length - 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
+        }
+
+        if (long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+        {
+            return true;
+        }
+
+        return long.TryParse(trimmed, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
     }
 
     private static string NormalizeQuestion(string question)

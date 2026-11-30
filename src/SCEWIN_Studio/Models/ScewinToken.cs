@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -155,6 +157,23 @@ public partial class ScewinToken : ObservableObject
         }
     }
 
+    private static readonly Regex OnWordRegex = new(@"\bon\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex OffWordRegex = new(@"\boff\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static bool IsDisableOptionText(string? displayText)
+    {
+        if (string.IsNullOrWhiteSpace(displayText)) return false;
+        return displayText.IndexOf("disable", StringComparison.OrdinalIgnoreCase) >= 0 ||
+               OffWordRegex.IsMatch(displayText);
+    }
+
+    private static bool IsEnableOptionText(string? displayText)
+    {
+        if (string.IsNullOrWhiteSpace(displayText)) return false;
+        return displayText.IndexOf("enable", StringComparison.OrdinalIgnoreCase) >= 0 ||
+               OnWordRegex.IsMatch(displayText);
+    }
+
     private bool? _isBinaryToggle;
     public bool IsBinaryToggle
     {
@@ -164,8 +183,8 @@ public partial class ScewinToken : ObservableObject
             {
                 _isBinaryToggle = HasOptions &&
                     ((Options.Count == 2 &&
-                      Options.Any(o => o.DisplayText.IndexOf("disable", StringComparison.OrdinalIgnoreCase) >= 0 || o.DisplayText.IndexOf("off", StringComparison.OrdinalIgnoreCase) >= 0) &&
-                      Options.Any(o => o.DisplayText.IndexOf("enable", StringComparison.OrdinalIgnoreCase) >= 0 || o.DisplayText.IndexOf("on", StringComparison.OrdinalIgnoreCase) >= 0))
+                      Options.Any(o => IsDisableOptionText(o.DisplayText)) &&
+                      Options.Any(o => IsEnableOptionText(o.DisplayText)))
                      ||
                      (Question.Contains("c-state", StringComparison.OrdinalIgnoreCase) &&
                       Options.Any(o => o.DisplayText.IndexOf("disable", StringComparison.OrdinalIgnoreCase) >= 0)));
@@ -179,9 +198,11 @@ public partial class ScewinToken : ObservableObject
         get
         {
             if (!HasOptions || CurrentOption == null) return false;
-            var txt = CurrentOption.DisplayText.ToLowerInvariant();
-            if (txt.Contains("disable") || txt.Contains("off")) return false;
-            return txt.Contains("enable") || txt.Contains("on") || txt.Contains("auto") || txt.Contains("optimal");
+            var txt = CurrentOption.DisplayText ?? string.Empty;
+            if (IsDisableOptionText(txt)) return false;
+            return IsEnableOptionText(txt) ||
+                   txt.IndexOf("auto", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   txt.IndexOf("optimal", StringComparison.OrdinalIgnoreCase) >= 0;
         }
         set
         {
@@ -192,10 +213,10 @@ public partial class ScewinToken : ObservableObject
             }
             var target = Options.FirstOrDefault(o =>
             {
-                var txt = o.DisplayText.ToLowerInvariant();
+                var txt = o.DisplayText ?? string.Empty;
                 return value
-                    ? (txt.Contains("enable") || txt.Contains("on") || txt.Contains("auto"))
-                    : (txt.Contains("disable") || txt.Contains("off"));
+                    ? (IsEnableOptionText(txt) || txt.IndexOf("auto", StringComparison.OrdinalIgnoreCase) >= 0)
+                    : IsDisableOptionText(txt);
             });
             if (target != null)
             {
@@ -415,46 +436,52 @@ public partial class ScewinToken : ObservableObject
                 }
                 else
                 {
-                    var val = CurrentDisplayValue;
-                    if (val == null)
-                    {
-                        _isNumericStepper = false;
-                    }
-                    else
-                    {
-                        var trimmed = val.Replace("<", "").Replace(">", "").Trim();
-                        if (int.TryParse(trimmed, out _))
-                        {
-                            _isNumericStepper = true;
-                        }
-                        else if (trimmed.EndsWith("h", StringComparison.OrdinalIgnoreCase) &&
-                                 int.TryParse(trimmed.Substring(0, trimmed.Length - 1), System.Globalization.NumberStyles.HexNumber, null, out _))
-                        {
-                            _isNumericStepper = true;
-                        }
-                        else
-                        {
-                            _isNumericStepper = false;
-                        }
-                    }
+                    // Base stepper eligibility on original value (falling back to current only if original is empty)
+                    // so clearing the TextBox mid-edit does not collapse the stepper and steal keyboard focus.
+                    var val = !string.IsNullOrWhiteSpace(OriginalNumericValue) ? OriginalNumericValue : CurrentDisplayValue;
+                    _isNumericStepper = IsStepperValue(val);
                 }
             }
             return _isNumericStepper.Value;
         }
     }
 
+    private static bool IsStepperValue(string? val)
+    {
+        if (string.IsNullOrWhiteSpace(val)) return false;
+        var trimmed = val.Replace("<", "").Replace(">", "").Trim();
+        if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+        {
+            return true;
+        }
+        if (trimmed.EndsWith("h", StringComparison.OrdinalIgnoreCase) && trimmed.Length > 1 &&
+            int.TryParse(trimmed.Substring(0, trimmed.Length - 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out _))
+        {
+            return true;
+        }
+        return false;
+    }
+
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     public void IncrementNumeric()
     {
         var cur = CurrentDisplayValue?.Replace("<", "").Replace(">", "").Trim() ?? "0";
-        if (int.TryParse(cur, out int val))
+        if (string.IsNullOrEmpty(cur)) cur = "0";
+
+        if (int.TryParse(cur, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val))
         {
-            CustomNumericValue = (val + 1).ToString();
+            if (val < int.MaxValue)
+            {
+                CustomNumericValue = (val + 1).ToString(CultureInfo.InvariantCulture);
+            }
         }
-        else if (cur.EndsWith("h", StringComparison.OrdinalIgnoreCase) &&
-                 int.TryParse(cur.Substring(0, cur.Length - 1), System.Globalization.NumberStyles.HexNumber, null, out int hexVal))
+        else if (cur.EndsWith("h", StringComparison.OrdinalIgnoreCase) && cur.Length > 1 &&
+                 int.TryParse(cur.Substring(0, cur.Length - 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int hexVal))
         {
-            CustomNumericValue = $"{hexVal + 1:X}h";
+            if (hexVal < int.MaxValue)
+            {
+                CustomNumericValue = $"{hexVal + 1:X}h";
+            }
         }
     }
 
@@ -462,12 +489,14 @@ public partial class ScewinToken : ObservableObject
     public void DecrementNumeric()
     {
         var cur = CurrentDisplayValue?.Replace("<", "").Replace(">", "").Trim() ?? "0";
-        if (int.TryParse(cur, out int val))
+        if (string.IsNullOrEmpty(cur)) cur = "0";
+
+        if (int.TryParse(cur, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val))
         {
-            CustomNumericValue = val > 0 ? (val - 1).ToString() : "0";
+            CustomNumericValue = val > 0 ? (val - 1).ToString(CultureInfo.InvariantCulture) : "0";
         }
-        else if (cur.EndsWith("h", StringComparison.OrdinalIgnoreCase) &&
-                 int.TryParse(cur.Substring(0, cur.Length - 1), System.Globalization.NumberStyles.HexNumber, null, out int hexVal))
+        else if (cur.EndsWith("h", StringComparison.OrdinalIgnoreCase) && cur.Length > 1 &&
+                 int.TryParse(cur.Substring(0, cur.Length - 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int hexVal))
         {
             CustomNumericValue = hexVal > 0 ? $"{hexVal - 1:X}h" : "0h";
         }
@@ -487,11 +516,9 @@ public partial class ScewinToken : ObservableObject
     {
         _isOptimal = null;
         _isZeroAuto = null;
-        _isNumericStepper = null;
         OnPropertyChanged(nameof(IsModified));
         OnPropertyChanged(nameof(CurrentDisplayValue));
         OnPropertyChanged(nameof(IsOptimal));
-        OnPropertyChanged(nameof(IsNumericStepper));
         OnPropertyChanged(nameof(IsZeroAuto));
     }
 
@@ -519,5 +546,22 @@ public partial class ScewinToken : ObservableObject
     {
         CurrentOption = OriginalOption;
         CustomNumericValue = OriginalNumericValue;
+    }
+
+    public void CommitChanges()
+    {
+        if (HasOptions)
+        {
+            OriginalOption = CurrentOption;
+        }
+        else
+        {
+            OriginalNumericValue = CustomNumericValue ?? string.Empty;
+        }
+
+        _isNumericStepper = null;
+        OnPropertyChanged(nameof(IsModified));
+        OnPropertyChanged(nameof(OriginalDisplayValue));
+        OnPropertyChanged(nameof(IsNumericStepper));
     }
 }

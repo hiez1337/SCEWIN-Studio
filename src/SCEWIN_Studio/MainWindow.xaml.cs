@@ -49,6 +49,12 @@ public partial class MainWindow : Window
         }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        _vm.Dispose();
+        base.OnClosed(e);
+    }
+
     private void OnNavItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
         if (args.InvokedItemContainer is NavigationViewItem item && item.Tag is string tag)

@@ -1,7 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
-using System.Net.Http;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,12 +10,16 @@ namespace SCEWIN_Studio.Services;
 
 public class ScewinDownloader : IScewinDownloader
 {
+    private const long MaxZipEntrySizeBytes = 20L * 1024 * 1024; // 20 MB guard against zip bombs
+
     private static readonly string[] RequiredFiles = new[]
     {
         "SCEWIN_64.exe",
         "amifldrv64.sys",
         "amigendrv64.sys"
     };
+
+    private static readonly HashSet<string> AllowedZipFileNames = new(RequiredFiles, StringComparer.OrdinalIgnoreCase);
 
     public async Task<(bool success, string exePath, string message)> DownloadOrProvisionScewinAsync(
         string targetDirectory,
@@ -29,6 +33,7 @@ public class ScewinDownloader : IScewinDownloader
                 targetDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "SCEWIN");
             }
 
+            targetDirectory = Path.GetFullPath(targetDirectory);
             Directory.CreateDirectory(targetDirectory);
             progress?.Report((5, "Проверка компонентов SCEWIN..."));
 
@@ -50,82 +55,46 @@ public class ScewinDownloader : IScewinDownloader
                 return (true, targetExe, "SCEWIN 5.05.01.0002 и драйверы ядра AMI успешно установлены.");
             }
 
-            // 3. Secondary source: Copy from detected local directories (e.g. SCEHUB / Downloads)
-            progress?.Report((40, "Поиск локальных копий SCEWIN..."));
-            var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            // 3. Secondary source: Copy ONLY from trusted application-local directories
+            // (Never copy elevated executables/kernel drivers from untrusted Downloads or hardcoded drives,
+            //  and never download unverified third-party executables without integrity checks.)
+            progress?.Report((50, "Поиск локальных компонентов SCEWIN в каталоге приложения..."));
             var localSources = new[]
             {
                 Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "publish", "bin", "SCEWIN"),
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SCEWIN"),
-                Path.Combine(userProfile, "Downloads", "Скрипты и Конфиги", "SCEHUB-main", "SCEHUB-main", "SCEWIN", "5.05.01.0002"),
-                @"F:\Downloads\Скрипты и Конфиги\SCEHUB-main\SCEHUB-main\SCEWIN\5.05.01.0002"
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SCEWIN")
             };
 
             foreach (var localSrc in localSources)
             {
                 if (Directory.Exists(localSrc) && IsFullyProvisioned(localSrc))
                 {
-                    progress?.Report((60, "Копирование компонентов SCEWIN из локального источника..."));
+                    progress?.Report((75, "Копирование компонентов SCEWIN из локального каталога приложения..."));
                     foreach (var rf in RequiredFiles)
                     {
                         ct.ThrowIfCancellationRequested();
-                        File.Copy(Path.Combine(localSrc, rf), Path.Combine(targetDirectory, rf), overwrite: true);
+                        var destFile = Path.Combine(targetDirectory, rf);
+                        EnsureNotReparsePoint(destFile);
+                        File.Copy(Path.Combine(localSrc, rf), destFile, overwrite: true);
                     }
 
                     if (IsFullyProvisioned(targetDirectory))
                     {
                         progress?.Report((100, "Установка успешно завершена!"));
-                        return (true, targetExe, "SCEWIN 5.05.01.0002 успешно скопирован.");
+                        return (true, targetExe, "SCEWIN 5.05.01.0002 успешно установлен.");
                     }
                 }
             }
 
-            // 4. Online download fallback if bundled zip was not found
-            progress?.Report((50, "Загрузка дистрибутива SCEWIN из онлайн-репозитория..."));
-            using var client = new HttpClient();
-            client.Timeout = TimeSpan.FromSeconds(60);
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("SCEWIN_Studio/1.0");
-
-            var downloadUrl = "https://github.com/ab3lkaizen/SCEHUB/releases/download/1.2.0/DL_SCEWIN.exe";
-            var tempDlExe = Path.Combine(targetDirectory, "DL_SCEWIN.exe");
-
-            using (var response = await client.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct))
-            {
-                response.EnsureSuccessStatusCode();
-                var totalBytes = response.Content.Headers.ContentLength ?? -1L;
-
-                using var stream = await response.Content.ReadAsStreamAsync(ct);
-                using var fs = new FileStream(tempDlExe, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
-
-                var buffer = new byte[16384];
-                long totalRead = 0;
-                int bytesRead;
-
-                while ((bytesRead = await stream.ReadAsync(buffer, 0, buffer.Length, ct)) > 0)
-                {
-                    await fs.WriteAsync(buffer, 0, bytesRead, ct);
-                    totalRead += bytesRead;
-
-                    if (totalBytes > 0)
-                    {
-                        int p = 50 + (int)((totalRead * 40) / totalBytes);
-                        progress?.Report((Math.Min(90, p), $"Загрузка: {totalRead / 1024} KB / {totalBytes / 1024} KB"));
-                    }
-                }
-            }
-
-            // Final check
-            if (IsFullyProvisioned(targetDirectory))
-            {
-                progress?.Report((100, "Готово!"));
-                return (true, targetExe, "SCEWIN успешно установлен.");
-            }
-
-            return (false, string.Empty, "Не удалось полностью установить SCEWIN и драйверы ядра.");
+            return (false, string.Empty, "Встроенный пакет SCEWIN.zip не найден. Укажите путь к SCEWIN_64.exe вручную в настройках.");
+        }
+        catch (OperationCanceledException)
+        {
+            return (false, string.Empty, "Установка отменена пользователем.");
         }
         catch (Exception ex)
         {
-            return (false, string.Empty, $"Ошибка загрузки/установки: {ex.Message}");
+            return (false, string.Empty, $"Ошибка установки: {ex.Message}");
         }
     }
 
@@ -141,11 +110,23 @@ public class ScewinDownloader : IScewinDownloader
         return true;
     }
 
+    private static void EnsureNotReparsePoint(string filePath)
+    {
+        if (File.Exists(filePath))
+        {
+            var attrs = File.GetAttributes(filePath);
+            if ((attrs & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new InvalidOperationException($"Security: refusing to overwrite symbolic link or reparse point '{filePath}'.");
+            }
+        }
+    }
+
     private static async Task<bool> TryExtractBundledZipAsync(string targetDirectory, IProgress<(int percentage, string status)>? progress, CancellationToken ct)
     {
         Stream? zipStream = null;
 
-        // 1. Try manifest resource
+        // 1. Try manifest resource (highest trust: bundled inside assembly)
         var asm = Assembly.GetExecutingAssembly();
         var resName = $"{asm.GetName().Name}.Resources.SCEWIN.zip";
         zipStream = asm.GetManifestResourceStream(resName);
@@ -172,6 +153,12 @@ public class ScewinDownloader : IScewinDownloader
 
         if (zipStream == null) return false;
 
+        var targetDirFull = Path.GetFullPath(targetDirectory);
+        if (!targetDirFull.EndsWith(Path.DirectorySeparatorChar.ToString()))
+        {
+            targetDirFull += Path.DirectorySeparatorChar;
+        }
+
         using (zipStream)
         using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Read))
         {
@@ -182,10 +169,16 @@ public class ScewinDownloader : IScewinDownloader
                 ct.ThrowIfCancellationRequested();
                 if (string.IsNullOrEmpty(entry.Name)) continue;
 
-                var targetDirFull = Path.GetFullPath(targetDirectory);
-                if (!targetDirFull.EndsWith(Path.DirectorySeparatorChar.ToString()))
+                // Reject traversal segments in FullName and enforce strict allowlist of required files
+                if (entry.FullName.Contains("..", StringComparison.Ordinal) ||
+                    !AllowedZipFileNames.Contains(entry.Name))
                 {
-                    targetDirFull += Path.DirectorySeparatorChar;
+                    throw new InvalidOperationException($"Security: unexpected or unsafe zip entry '{entry.FullName}'.");
+                }
+
+                if (entry.Length > MaxZipEntrySizeBytes)
+                {
+                    throw new InvalidOperationException($"Security: zip entry '{entry.Name}' exceeds maximum allowed size.");
                 }
 
                 var dest = Path.GetFullPath(Path.Combine(targetDirectory, entry.Name));
@@ -194,6 +187,7 @@ public class ScewinDownloader : IScewinDownloader
                     throw new InvalidOperationException($"Security: zip entry '{entry.Name}' attempts path traversal outside target directory.");
                 }
 
+                EnsureNotReparsePoint(dest);
                 entry.ExtractToFile(dest, overwrite: true);
                 idx++;
                 int p = 20 + (idx * 60 / Math.Max(1, total));

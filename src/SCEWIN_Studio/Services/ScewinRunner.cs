@@ -14,6 +14,18 @@ public class ScewinRunner : IScewinRunner
     private static readonly object s_processLock = new();
     private static readonly HashSet<Process> s_trackedProcesses = new();
     private static readonly IntPtr s_jobHandle = InitializeJobObject();
+    private const int MaxCapturedOutputChars = 1_000_000;
+
+    static ScewinRunner()
+    {
+        try
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        }
+        catch
+        {
+        }
+    }
 
     public static readonly string[] TargetProcessNames = new[]
     {
@@ -33,6 +45,10 @@ public class ScewinRunner : IScewinRunner
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr hObject);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
@@ -75,9 +91,10 @@ public class ScewinRunner : IScewinRunner
 
     private static IntPtr InitializeJobObject()
     {
+        IntPtr hJob = IntPtr.Zero;
         try
         {
-            var hJob = CreateJobObject(IntPtr.Zero, null);
+            hJob = CreateJobObject(IntPtr.Zero, null);
             if (hJob != IntPtr.Zero)
             {
                 var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
@@ -97,6 +114,8 @@ public class ScewinRunner : IScewinRunner
                     if (!setOk)
                     {
                         Trace.WriteLine($"[WARNING] ScewinRunner: SetInformationJobObject returned false (Error: {Marshal.GetLastWin32Error()})");
+                        CloseHandle(hJob);
+                        return IntPtr.Zero;
                     }
                 }
                 finally
@@ -108,6 +127,10 @@ public class ScewinRunner : IScewinRunner
         }
         catch
         {
+            if (hJob != IntPtr.Zero)
+            {
+                try { CloseHandle(hJob); } catch { }
+            }
             return IntPtr.Zero;
         }
     }
@@ -129,25 +152,27 @@ public class ScewinRunner : IScewinRunner
 
     public static void KillOrphanProcesses()
     {
-        // First kill any tracked active processes
+        // First kill any tracked active processes without disposing them here
+        // (ExecuteScewinAsync's finally block owns disposal, preventing ObjectDisposedException races).
+        List<Process> trackedSnapshot;
         lock (s_processLock)
         {
-            foreach (var p in s_trackedProcesses)
+            trackedSnapshot = new List<Process>(s_trackedProcesses);
+        }
+
+        foreach (var p in trackedSnapshot)
+        {
+            try
             {
-                try
+                if (!p.HasExited)
                 {
-                    if (!p.HasExited)
-                    {
-                        p.Kill(entireProcessTree: true);
-                        p.WaitForExit(2000);
-                    }
-                    p.Dispose();
-                }
-                catch
-                {
+                    p.Kill(entireProcessTree: true);
+                    p.WaitForExit(2000);
                 }
             }
-            s_trackedProcesses.Clear();
+            catch
+            {
+            }
         }
 
         // Also search OS process table for any orphan SCEWIN processes
@@ -158,17 +183,19 @@ public class ScewinRunner : IScewinRunner
                 var processes = Process.GetProcessesByName(procName);
                 foreach (var p in processes)
                 {
-                    try
+                    using (p)
                     {
-                        if (!p.HasExited)
+                        try
                         {
-                            p.Kill(entireProcessTree: true);
-                            p.WaitForExit(2000);
+                            if (!p.HasExited)
+                            {
+                                p.Kill(entireProcessTree: true);
+                                p.WaitForExit(2000);
+                            }
                         }
-                        p.Dispose();
-                    }
-                    catch
-                    {
+                        catch
+                        {
+                        }
                     }
                 }
             }
@@ -187,7 +214,7 @@ public class ScewinRunner : IScewinRunner
     {
         try
         {
-            var identity = WindowsIdentity.GetCurrent();
+            using var identity = WindowsIdentity.GetCurrent();
             var principal = new WindowsPrincipal(identity);
             return principal.IsInRole(WindowsBuiltInRole.Administrator);
         }
@@ -199,22 +226,84 @@ public class ScewinRunner : IScewinRunner
 
     public async Task<(bool success, string output, string error)> ExportNvramAsync(string scewinPath, string outputFilePath)
     {
-        return await ExecuteScewinAsync(scewinPath, $"/o /s \"{outputFilePath}\" /q");
+        if (!TryValidateScriptPath(outputFilePath, out var normalizedPath, out var pathError))
+        {
+            return (false, string.Empty, pathError);
+        }
+
+        return await ExecuteScewinAsync(scewinPath, new[] { "/o", "/s", normalizedPath, "/q" });
     }
 
     public async Task<(bool success, string output, string error)> ImportNvramAsync(string scewinPath, string diffFilePath)
     {
-        return await ExecuteScewinAsync(scewinPath, $"/i /s \"{diffFilePath}\" /ds /q");
+        if (!TryValidateScriptPath(diffFilePath, out var normalizedPath, out var pathError))
+        {
+            return (false, string.Empty, pathError);
+        }
+
+        if (!File.Exists(normalizedPath))
+        {
+            return (false, string.Empty, $"Script file not found at: {normalizedPath}");
+        }
+
+        return await ExecuteScewinAsync(scewinPath, new[] { "/i", "/s", normalizedPath, "/ds", "/q" });
     }
 
-    private async Task<(bool success, string output, string error)> ExecuteScewinAsync(string scewinPath, string arguments)
+    internal static bool TryValidateScriptPath(string? filePath, out string normalizedPath, out string error)
     {
-        if (!File.Exists(scewinPath))
+        normalizedPath = string.Empty;
+        error = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            error = "Script file path cannot be empty.";
+            return false;
+        }
+
+        foreach (char c in filePath)
+        {
+            if (char.IsControl(c) || c == '"')
+            {
+                error = "Script file path contains invalid characters.";
+                return false;
+            }
+        }
+
+        try
+        {
+            normalizedPath = Path.GetFullPath(filePath);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"Invalid script file path: {ex.Message}";
+            return false;
+        }
+    }
+
+    private async Task<(bool success, string output, string error)> ExecuteScewinAsync(string scewinPath, IReadOnlyList<string> arguments)
+    {
+        if (string.IsNullOrWhiteSpace(scewinPath))
+        {
+            return (false, string.Empty, "SCEWIN binary path is empty.");
+        }
+
+        string fullExePath;
+        try
+        {
+            fullExePath = Path.GetFullPath(scewinPath);
+        }
+        catch (Exception ex)
+        {
+            return (false, string.Empty, $"Invalid SCEWIN path: {ex.Message}");
+        }
+
+        if (!fullExePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(fullExePath))
         {
             return (false, string.Empty, $"SCEWIN binary not found at: {scewinPath}");
         }
 
-        var workingDir = Path.GetDirectoryName(scewinPath) ?? AppDomain.CurrentDomain.BaseDirectory;
+        var workingDir = Path.GetDirectoryName(fullExePath) ?? AppDomain.CurrentDomain.BaseDirectory;
 
         // Check required driver files
         if (!File.Exists(Path.Combine(workingDir, "amifldrv64.sys")) ||
@@ -234,6 +323,7 @@ public class ScewinRunner : IScewinRunner
         return await Task.Run(() =>
         {
             Process? process = null;
+            var startTimeUtc = DateTime.UtcNow;
             try
             {
                 Encoding consoleEncoding;
@@ -248,8 +338,7 @@ public class ScewinRunner : IScewinRunner
 
                 var psi = new ProcessStartInfo
                 {
-                    FileName = scewinPath,
-                    Arguments = arguments,
+                    FileName = fullExePath,
                     WorkingDirectory = workingDir,
                     UseShellExecute = false,
                     RedirectStandardOutput = true,
@@ -260,12 +349,39 @@ public class ScewinRunner : IScewinRunner
                     StandardErrorEncoding = consoleEncoding
                 };
 
+                foreach (var arg in arguments)
+                {
+                    psi.ArgumentList.Add(arg);
+                }
+
                 process = new Process { StartInfo = psi, EnableRaisingEvents = true };
                 var stdout = new StringBuilder();
                 var stderr = new StringBuilder();
+                var stdoutLock = new object();
+                var stderrLock = new object();
 
-                process.OutputDataReceived += (s, e) => { if (e.Data != null) stdout.AppendLine(e.Data); };
-                process.ErrorDataReceived += (s, e) => { if (e.Data != null) stderr.AppendLine(e.Data); };
+                process.OutputDataReceived += (s, e) =>
+                {
+                    if (e.Data == null) return;
+                    lock (stdoutLock)
+                    {
+                        if (stdout.Length < MaxCapturedOutputChars)
+                        {
+                            stdout.AppendLine(e.Data);
+                        }
+                    }
+                };
+                process.ErrorDataReceived += (s, e) =>
+                {
+                    if (e.Data == null) return;
+                    lock (stderrLock)
+                    {
+                        if (stderr.Length < MaxCapturedOutputChars)
+                        {
+                            stderr.AppendLine(e.Data);
+                        }
+                    }
+                };
 
                 lock (s_processLock)
                 {
@@ -298,21 +414,33 @@ public class ScewinRunner : IScewinRunner
                     catch
                     {
                     }
-                    return (false, stdout.ToString(), "Command timed out after 60 seconds.");
+                    string partialOutput;
+                    lock (stdoutLock)
+                    {
+                        partialOutput = stdout.ToString();
+                    }
+                    return (false, partialOutput, "Command timed out after 60 seconds.");
                 }
 
                 // Drain asynchronous standard output / standard error buffers per MSDN documentation
                 process.WaitForExit();
 
-                // Check log-file.txt if generated by SCEWIN
+                // Check log-file.txt only if updated during this execution
                 var localLog = Path.Combine(workingDir, "log-file.txt");
                 if (File.Exists(localLog))
                 {
                     try
                     {
-                        var logContent = File.ReadAllText(localLog);
-                        stdout.AppendLine("\n--- log-file.txt ---");
-                        stdout.AppendLine(logContent);
+                        var info = new FileInfo(localLog);
+                        if (info.LastWriteTimeUtc >= startTimeUtc.AddSeconds(-2) && info.Length <= MaxCapturedOutputChars)
+                        {
+                            var logContent = File.ReadAllText(localLog);
+                            lock (stdoutLock)
+                            {
+                                stdout.AppendLine("\n--- log-file.txt ---");
+                                stdout.AppendLine(logContent);
+                            }
+                        }
                     }
                     catch
                     {
@@ -320,7 +448,11 @@ public class ScewinRunner : IScewinRunner
                 }
 
                 bool isSuccess = process.ExitCode == 0;
-                return (isSuccess, stdout.ToString(), stderr.ToString());
+                string finalStdout;
+                string finalStderr;
+                lock (stdoutLock) { finalStdout = stdout.ToString(); }
+                lock (stderrLock) { finalStderr = stderr.ToString(); }
+                return (isSuccess, finalStdout, finalStderr);
             }
             catch (Exception ex)
             {

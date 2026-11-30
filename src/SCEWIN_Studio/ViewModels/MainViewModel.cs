@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -26,6 +28,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly ISettingsService _settingsService;
     private readonly IScewinDownloader _downloader;
     private readonly IDumpComparer _dumpComparer;
+    private volatile bool _disposed;
+    private int _loadingOperationsCount;
+    private bool _isApplyingDetectionResult;
 
     public ILocalizationService L10n { get; }
 
@@ -133,6 +138,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsDumpLoaded));
         OnPropertyChanged(nameof(StatusHeader));
         UpdateMotherboardSummary();
+    }
+
+    partial void OnScewinPathChanged(string value)
+    {
+        if (_isApplyingDetectionResult) return;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            IsScewinReady = false;
+            IsDriversReady = false;
+            ScewinDetails = string.Empty;
+            return;
+        }
+
+        var res = _detector.ValidatePath(value);
+        IsScewinReady = res.Found;
+        IsDriversReady = res.DriversReady;
+        ScewinDetails = res.Found ? $"{res.Details} ({res.Version})" : res.Details;
+        if (res.Found)
+        {
+            _settingsService.Settings.ScewinExePath = res.ExePath;
+            _settingsService.Save();
+        }
     }
 
     partial void OnNavSearchQueryChanged(string value)
@@ -259,19 +287,43 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _dumpComparer = dumpComparer ?? new DumpComparer();
         L10n = l10n;
 
-        L10n.LanguageChanged += () =>
-        {
-            OnPropertyChanged(nameof(L10n));
-            OnPropertyChanged(nameof(StatusHeader));
-        };
-
-        PendingDiffs.CollectionChanged += (s, e) =>
-        {
-            OnPropertyChanged(nameof(ModifiedCount));
-            OnPropertyChanged(nameof(HasModifiedItems));
-        };
+        L10n.LanguageChanged += OnLanguageChanged;
+        PendingDiffs.CollectionChanged += OnPendingDiffsCollectionChanged;
 
         InitializeAsync();
+    }
+
+    private void OnLanguageChanged()
+    {
+        OnPropertyChanged(nameof(L10n));
+        OnPropertyChanged(nameof(StatusHeader));
+        UpdateMotherboardSummary();
+        UpdateComparisonDumpAInfo();
+        UpdateComparisonDumpBInfo();
+    }
+
+    private void OnPendingDiffsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(ModifiedCount));
+        OnPropertyChanged(nameof(HasModifiedItems));
+    }
+
+    private void BeginLoading(string message)
+    {
+        LoadingMessage = message;
+        if (Interlocked.Increment(ref _loadingOperationsCount) > 0)
+        {
+            IsLoading = true;
+        }
+    }
+
+    private void EndLoading()
+    {
+        if (Interlocked.Decrement(ref _loadingOperationsCount) <= 0)
+        {
+            Interlocked.Exchange(ref _loadingOperationsCount, 0);
+            IsLoading = false;
+        }
     }
 
     public string StatusHeader => CurrentDump != null
@@ -282,6 +334,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
+            if (_disposed) return;
+
             // Load saved settings
             if (!string.IsNullOrEmpty(_settingsService.Settings.Language))
             {
@@ -297,14 +351,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
             }
 
-            if (!IsScewinReady && _settingsService.Settings.AutoScanOnStartup)
+            if (!_disposed && !IsScewinReady && _settingsService.Settings.AutoScanOnStartup)
             {
                 await RunAutoDetectAsync(silent: true);
             }
 
+            if (_disposed) return;
+
             UpdateMotherboardSummary();
 
-            // Try auto-loading default or sample dump if available
+            // Try auto-loading default or sample dump if none has been loaded yet
             await TryLoadDefaultDumpAsync();
         }
         catch (Exception ex)
@@ -317,11 +373,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
+            if (_disposed || CurrentDump != null) return;
+
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
             var dumpFiles = Directory.GetFiles(baseDir, "nvram_dump_*.txt")
                 .OrderByDescending(f => File.GetLastWriteTime(f))
                 .ToList();
-            if (dumpFiles.Count > 0)
+            if (dumpFiles.Count > 0 && !_disposed && CurrentDump == null)
             {
                 await LoadDumpFromFileAsync(dumpFiles[0]);
             }
@@ -332,12 +390,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task RunAutoDetectAsync(bool silent = false)
     {
-        IsLoading = true;
-        LoadingMessage = L10n["Btn_AutoDetect"] + "...";
+        if (_disposed) return;
+        BeginLoading(L10n["Btn_AutoDetect"] + "...");
 
         try
         {
             var result = await _detector.AutoDetectAsync();
+            if (_disposed) return;
+
             if (result.Found)
             {
                 ApplyDetectionResult(result);
@@ -364,16 +424,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            IsLoading = false;
+            EndLoading();
         }
     }
 
     private void ApplyDetectionResult(DetectionResult res)
     {
-        ScewinPath = res.ExePath;
-        IsScewinReady = res.Found;
-        IsDriversReady = res.DriversReady;
-        ScewinDetails = $"{res.Details} ({res.Version})";
+        _isApplyingDetectionResult = true;
+        try
+        {
+            ScewinPath = res.ExePath;
+            IsScewinReady = res.Found;
+            IsDriversReady = res.DriversReady;
+            ScewinDetails = res.Found ? $"{res.Details} ({res.Version})" : res.Details;
+        }
+        finally
+        {
+            _isApplyingDetectionResult = false;
+        }
     }
 
     [RelayCommand]
@@ -411,16 +479,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public async Task LoadDumpFromFileAsync(string filePath)
     {
+        if (_disposed) return;
+
+        BeginLoading("Загрузка и анализ дампа BIOS NVRAM...");
         try
         {
-            IsLoading = true;
-            LoadingMessage = "Загрузка и анализ дампа BIOS NVRAM...";
             var dump = await Task.Run(() =>
             {
                 var content = File.ReadAllText(filePath);
                 return _parser.Parse(content, filePath);
             });
-            SetCurrentDump(dump);
+            if (!_disposed)
+            {
+                SetCurrentDump(dump);
+            }
         }
         catch (Exception ex)
         {
@@ -428,7 +500,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            IsLoading = false;
+            EndLoading();
         }
     }
 
@@ -723,7 +795,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnTokenModified(ScewinToken token)
     {
-        var existing = PendingDiffs.FirstOrDefault(d => d.TokenId == token.TokenId);
+        // Match by object reference rather than TokenId, because distinct VarStore tokens
+        // in AMI BIOS dumps can share identical TokenId values at different offsets.
+        var existing = PendingDiffs.FirstOrDefault(d => ReferenceEquals(d.TokenRef, token));
         if (token.IsModified)
         {
             if (existing != null)
@@ -801,8 +875,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (saveDialog.ShowDialog() == true)
         {
-            IsLoading = true;
-            LoadingMessage = "Считывание NVRAM из BIOS через SCEWIN /o...";
+            BeginLoading("Считывание NVRAM из BIOS через SCEWIN /o...");
 
             try
             {
@@ -819,7 +892,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             finally
             {
-                IsLoading = false;
+                EndLoading();
             }
         }
     }
@@ -859,12 +932,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var confirm = MessageBox.Show(confirmMsg, L10n["Dialog_ApplyConfirmTitle"], MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (confirm != MessageBoxResult.Yes) return (false, string.Empty);
 
-        IsLoading = true;
-        LoadingMessage = "Применение изменений в NVRAM...";
+        BeginLoading("Применение изменений в NVRAM...");
+        string? diffPath = null;
 
         try
         {
-            // 1. Generate timestamped backup
+            // 1. Generate timestamped backup of ORIGINAL (pre-change) NVRAM values
             var dumpDir = Path.GetDirectoryName(CurrentDump.FilePath);
             if (string.IsNullOrEmpty(dumpDir) || !Directory.Exists(dumpDir))
             {
@@ -876,27 +949,25 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var backupScript = _parser.GenerateFullScript(CurrentDump);
             File.WriteAllText(backupPath, backupScript, new UTF8Encoding(false));
 
-            // 2. Generate diff script
-            var modifiedTokens = PendingDiffs.Select(d => d.TokenRef);
+            // 2. Generate diff script in an isolated per-user LocalAppData temp folder
+            var modifiedTokens = PendingDiffs.Select(d => d.TokenRef).ToList();
             var diffScript = _parser.GenerateDiffScript(CurrentDump, modifiedTokens);
-            var diffPath = Path.Combine(Path.GetTempPath(), $"nvram_diff_{Guid.NewGuid():N}.txt");
+            var tempDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "SCEWIN_Studio",
+                "Temp");
+            Directory.CreateDirectory(tempDir);
+            diffPath = Path.Combine(tempDir, $"nvram_diff_{Guid.NewGuid():N}.txt");
             File.WriteAllText(diffPath, diffScript, new UTF8Encoding(false));
 
             // 3. Execute SCEWIN /i
             var runRes = await _runner.ImportNvramAsync(ScewinPath, diffPath);
             if (runRes.success)
             {
-                // Commit original values to current
+                // Commit original values to current and notify UI cards to clear MODIFIED badges
                 foreach (var diff in PendingDiffs.ToList())
                 {
-                    if (diff.TokenRef.HasOptions)
-                    {
-                        diff.TokenRef.OriginalOption = diff.TokenRef.CurrentOption;
-                    }
-                    else
-                    {
-                        diff.TokenRef.OriginalNumericValue = diff.TokenRef.CustomNumericValue ?? string.Empty;
-                    }
+                    diff.TokenRef.CommitChanges();
                 }
                 PendingDiffs.Clear();
                 return (true, backupPath);
@@ -911,9 +982,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return (false, string.Empty);
             }
         }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                L10n.Get("Dialog_ApplyError", ex.Message),
+                "SCEWIN Error",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return (false, string.Empty);
+        }
         finally
         {
-            IsLoading = false;
+            if (diffPath != null && File.Exists(diffPath))
+            {
+                try { File.Delete(diffPath); } catch { }
+            }
+            EndLoading();
         }
     }
 
@@ -943,14 +1027,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 try
                 {
+                    var shutdownExe = Path.Combine(Environment.SystemDirectory, "shutdown.exe");
                     var psi = new ProcessStartInfo
                     {
-                        FileName = "shutdown",
-                        Arguments = "/r /t 5 /c \"SCEWIN Studio: Перезагрузка для применения настроек UEFI NVRAM\"",
+                        FileName = shutdownExe,
                         CreateNoWindow = true,
                         UseShellExecute = false
                     };
-                    Process.Start(psi);
+                    psi.ArgumentList.Add("/r");
+                    psi.ArgumentList.Add("/t");
+                    psi.ArgumentList.Add("5");
+                    psi.ArgumentList.Add("/c");
+                    psi.ArgumentList.Add("SCEWIN Studio: Перезагрузка для применения настроек UEFI NVRAM");
+
+                    using var proc = Process.Start(psi);
                     Application.Current?.Shutdown();
                 }
                 catch (Exception ex)
@@ -975,9 +1065,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (sfd.ShowDialog() == true)
         {
-            var script = _parser.GenerateDiffScript(CurrentDump, PendingDiffs.Select(d => d.TokenRef));
-            File.WriteAllText(sfd.FileName, script);
-            MessageBox.Show($"Diff script exported to:\n{sfd.FileName}", "Exported", MessageBoxButton.OK, MessageBoxImage.Information);
+            try
+            {
+                var script = _parser.GenerateDiffScript(CurrentDump, PendingDiffs.Select(d => d.TokenRef));
+                File.WriteAllText(sfd.FileName, script, new UTF8Encoding(false));
+                MessageBox.Show($"Diff script exported to:\n{sfd.FileName}", "Exported", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error exporting diff script: {ex.Message}", "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
     }
 
@@ -1117,9 +1214,27 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void RestartAsAdmin()
     {
+        if (IsAdmin)
+        {
+            MessageBox.Show(
+                L10n.IsRussian
+                    ? "SCEWIN Studio уже запущен с правами Администратора."
+                    : "SCEWIN Studio is already running with Administrator privileges.",
+                "SCEWIN Studio",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
         try
         {
-            var exePath = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName;
+            string? exePath = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exePath))
+            {
+                using var currentProcess = Process.GetCurrentProcess();
+                exePath = currentProcess.MainModule?.FileName;
+            }
+
             if (!string.IsNullOrEmpty(exePath))
             {
                 var psi = new ProcessStartInfo
@@ -1128,7 +1243,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     UseShellExecute = true,
                     Verb = "runas"
                 };
-                Process.Start(psi);
+                using var started = Process.Start(psi);
                 Application.Current?.Shutdown();
             }
         }
@@ -1147,7 +1262,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             LoadingMessage = $"{update.status} ({update.percentage}%)";
         });
 
-        IsLoading = true;
+        BeginLoading("Подготовка компонентов SCEWIN...");
         try
         {
             var res = await _downloader.DownloadOrProvisionScewinAsync(targetDir, progress);
@@ -1175,7 +1290,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            IsLoading = false;
+            EndLoading();
         }
     }
 
@@ -1392,10 +1507,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void TriggerRawFilterDebounced(int? overrideDelayMs = null)
     {
-        _searchCts?.Cancel();
+        if (_disposed) return;
 
         var cts = new CancellationTokenSource();
-        _searchCts = cts;
+        var previousCts = Interlocked.Exchange(ref _searchCts, cts);
+        if (previousCts != null)
+        {
+            try { previousCts.Cancel(); } catch { }
+            try { previousCts.Dispose(); } catch { }
+        }
+
         var token = cts.Token;
         int delay = overrideDelayMs ?? SearchDebounceDelayMs;
 
@@ -1411,7 +1532,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 await Task.Delay(delayMs, cancellationToken);
             }
 
-            if (cancellationToken.IsCancellationRequested) return;
+            if (_disposed || cancellationToken.IsCancellationRequested) return;
 
             var tokens = CurrentDump?.Tokens;
             if (tokens == null || tokens.Count == 0)
@@ -1429,9 +1550,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 var uiDispatcher = Application.Current?.Dispatcher;
                 if (uiDispatcher != null && !uiDispatcher.CheckAccess())
                 {
+                    if (uiDispatcher.HasShutdownStarted || uiDispatcher.HasShutdownFinished) return;
                     await uiDispatcher.InvokeAsync(() =>
                     {
-                        if (!cancellationToken.IsCancellationRequested)
+                        if (!_disposed && !cancellationToken.IsCancellationRequested)
                         {
                             FilteredRawTokens.ReplaceRange(tokens);
                         }
@@ -1450,7 +1572,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 var result = new List<ScewinToken>();
                 foreach (var t in tokens)
                 {
-                    if (cancellationToken.IsCancellationRequested) return result;
+                    if (_disposed || cancellationToken.IsCancellationRequested) return result;
 
                     if (onlyModified && !t.IsModified) continue;
 
@@ -1463,12 +1585,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
                     if (!string.IsNullOrEmpty(query))
                     {
-                        bool match = t.Question.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     t.TokenId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     t.Offset.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     t.HelpString.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     t.CurrentDisplayValue.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     t.SubCategory.Contains(query, StringComparison.OrdinalIgnoreCase);
+                        bool match = (t.Question?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (t.TokenId?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (t.Offset?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (t.HelpString?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (t.CurrentDisplayValue?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (t.SubCategory?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
 
                         if (!match) continue;
                     }
@@ -1478,15 +1600,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return result;
             }, cancellationToken);
 
-            if (cancellationToken.IsCancellationRequested) return;
+            if (_disposed || cancellationToken.IsCancellationRequested) return;
 
             // Call FilteredRawTokens.ReplaceRange(matches) on the UI Dispatcher
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher != null && !dispatcher.CheckAccess())
             {
+                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) return;
                 await dispatcher.InvokeAsync(() =>
                 {
-                    if (!cancellationToken.IsCancellationRequested)
+                    if (!_disposed && !cancellationToken.IsCancellationRequested)
                     {
                         FilteredRawTokens.ReplaceRange(matches);
                     }
@@ -1501,15 +1624,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             // Expected cancellation on debouncing
         }
+        catch (ObjectDisposedException)
+        {
+            // Expected if disposed during rapid cancellation
+        }
     }
 
     public void UpdateRawFilter(bool immediate = true)
     {
         if (immediate)
         {
-            _searchCts?.Cancel();
-            _searchCts?.Dispose();
-            _searchCts = null;
+            var previousCts = Interlocked.Exchange(ref _searchCts, null);
+            if (previousCts != null)
+            {
+                try { previousCts.Cancel(); } catch { }
+                try { previousCts.Dispose(); } catch { }
+            }
 
             var tokens = CurrentDump?.Tokens;
             if (tokens == null || tokens.Count == 0)
@@ -1542,12 +1672,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
                 if (!string.IsNullOrEmpty(query))
                 {
-                    bool match = t.Question.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 t.TokenId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 t.Offset.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 t.HelpString.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 t.CurrentDisplayValue.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 t.SubCategory.Contains(query, StringComparison.OrdinalIgnoreCase);
+                    bool match = (t.Question?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (t.TokenId?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (t.Offset?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (t.HelpString?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (t.CurrentDisplayValue?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (t.SubCategory?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
 
                     if (!match) continue;
                 }
@@ -1673,10 +1803,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void TriggerComparisonFilterDebounced(int delayMs = 120)
     {
-        _comparisonSearchCts?.Cancel();
+        if (_disposed) return;
 
         var cts = new CancellationTokenSource();
-        _comparisonSearchCts = cts;
+        var previousCts = Interlocked.Exchange(ref _comparisonSearchCts, cts);
+        if (previousCts != null)
+        {
+            try { previousCts.Cancel(); } catch { }
+            try { previousCts.Dispose(); } catch { }
+        }
+
         var token = cts.Token;
 
         _ = ExecuteComparisonFilterAsync(delayMs, token);
@@ -1691,7 +1827,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 await Task.Delay(delayMs, cancellationToken);
             }
 
-            if (cancellationToken.IsCancellationRequested) return;
+            if (_disposed || cancellationToken.IsCancellationRequested) return;
 
             var all = AllComparisonItems.ToList();
             var filter = ComparisonFilter ?? "All";
@@ -1702,7 +1838,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 var list = new List<DumpComparisonItem>();
                 foreach (var item in all)
                 {
-                    if (cancellationToken.IsCancellationRequested) return list;
+                    if (_disposed || cancellationToken.IsCancellationRequested) return list;
 
                     // Status filter
                     if (filter == "Different" && !item.IsDifferent) continue;
@@ -1713,14 +1849,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     // Search query filter
                     if (!string.IsNullOrEmpty(query))
                     {
-                        bool match = item.Question.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     item.ValueA.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     item.ValueB.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     item.TokenA.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     item.TokenB.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     item.Category.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     item.SubCategory.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                     item.HelpString.Contains(query, StringComparison.OrdinalIgnoreCase);
+                        bool match = (item.Question?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (item.ValueA?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (item.ValueB?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (item.TokenA?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (item.TokenB?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (item.Category?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (item.SubCategory?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                     (item.HelpString?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
 
                         if (!match) continue;
                     }
@@ -1730,14 +1866,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return list;
             }, cancellationToken);
 
-            if (cancellationToken.IsCancellationRequested) return;
+            if (_disposed || cancellationToken.IsCancellationRequested) return;
 
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher != null && !dispatcher.CheckAccess())
             {
+                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) return;
                 await dispatcher.InvokeAsync(() =>
                 {
-                    if (!cancellationToken.IsCancellationRequested)
+                    if (!_disposed && !cancellationToken.IsCancellationRequested)
                     {
                         FilteredComparisonItems.ReplaceRange(matches);
                     }
@@ -1749,15 +1886,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
         }
         catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
     }
 
     public void UpdateComparisonFilter(bool immediate = true)
     {
         if (immediate)
         {
-            _comparisonSearchCts?.Cancel();
-            _comparisonSearchCts?.Dispose();
-            _comparisonSearchCts = null;
+            var previousCts = Interlocked.Exchange(ref _comparisonSearchCts, null);
+            if (previousCts != null)
+            {
+                try { previousCts.Cancel(); } catch { }
+                try { previousCts.Dispose(); } catch { }
+            }
 
             var filter = ComparisonFilter ?? "All";
             var query = (ComparisonSearchQuery ?? string.Empty).Trim();
@@ -1772,14 +1913,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
                 if (!string.IsNullOrEmpty(query))
                 {
-                    bool match = item.Question.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 item.ValueA.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 item.ValueB.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 item.TokenA.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 item.TokenB.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 item.Category.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 item.SubCategory.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                                 item.HelpString.Contains(query, StringComparison.OrdinalIgnoreCase);
+                    bool match = (item.Question?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (item.ValueA?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (item.ValueB?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (item.TokenA?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (item.TokenB?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (item.Category?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (item.SubCategory?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                                 (item.HelpString?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
 
                     if (!match) continue;
                 }
@@ -1793,6 +1934,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             TriggerComparisonFilterDebounced();
         }
+    }
+
+    internal static string EscapeCsvField(string? value)
+    {
+        var s = value ?? string.Empty;
+        if (s.Length > 0)
+        {
+            char first = s[0];
+            bool isFormulaTrigger = first == '=' || first == '+' || first == '@' || first == '\t' || first == '\r' ||
+                                    (first == '-' && !double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out _));
+            if (isFormulaTrigger)
+            {
+                s = "'" + s;
+            }
+        }
+        return $"\"{s.Replace("\"", "\"\"")}\"";
     }
 
     [RelayCommand]
@@ -1823,8 +1980,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     sb.AppendLine("Статус,Категория,Параметр,Значение_в_Дамп_А,Токен_А,Смещение_А,Значение_в_Дамп_Б,Токен_Б,Смещение_Б,Описание");
                     foreach (var item in AllComparisonItems)
                     {
-                        static string Escape(string s) => $"\"{s.Replace("\"", "\"\"")}\"";
-                        sb.AppendLine($"{Escape(item.StatusBadgeText)},{Escape(item.Category)},{Escape(item.Question)},{Escape(item.ValueA)},{Escape(item.TokenA)},{Escape(item.OffsetA)},{Escape(item.ValueB)},{Escape(item.TokenB)},{Escape(item.OffsetB)},{Escape(item.HelpString)}");
+                        sb.AppendLine($"{EscapeCsvField(item.StatusBadgeText)},{EscapeCsvField(item.Category)},{EscapeCsvField(item.Question)},{EscapeCsvField(item.ValueA)},{EscapeCsvField(item.TokenA)},{EscapeCsvField(item.OffsetA)},{EscapeCsvField(item.ValueB)},{EscapeCsvField(item.TokenB)},{EscapeCsvField(item.OffsetB)},{EscapeCsvField(item.HelpString)}");
                     }
                 }
                 else
@@ -1917,13 +2073,33 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        _searchCts?.Cancel();
-        _searchCts?.Dispose();
-        _searchCts = null;
+        if (_disposed) return;
+        _disposed = true;
 
-        _comparisonSearchCts?.Cancel();
-        _comparisonSearchCts?.Dispose();
-        _comparisonSearchCts = null;
+        L10n.LanguageChanged -= OnLanguageChanged;
+        PendingDiffs.CollectionChanged -= OnPendingDiffsCollectionChanged;
+
+        if (CurrentDump != null)
+        {
+            foreach (var token in CurrentDump.Tokens)
+            {
+                token.PropertyChanged -= OnTokenPropertyChanged;
+            }
+        }
+
+        var searchCts = Interlocked.Exchange(ref _searchCts, null);
+        if (searchCts != null)
+        {
+            try { searchCts.Cancel(); } catch { }
+            try { searchCts.Dispose(); } catch { }
+        }
+
+        var comparisonCts = Interlocked.Exchange(ref _comparisonSearchCts, null);
+        if (comparisonCts != null)
+        {
+            try { comparisonCts.Cancel(); } catch { }
+            try { comparisonCts.Dispose(); } catch { }
+        }
 
         GC.SuppressFinalize(this);
     }
