@@ -101,9 +101,26 @@ public class RenderUiTests
             }
 
             var vm = (MainViewModel)window.DataContext;
+            vm.L10n.CurrentLanguage = "ru-RU";
             if (File.Exists(dumpPath))
             {
                 vm.LoadDumpFromFile(dumpPath);
+            }
+
+            // Use clean sanitized paths & ready status for public showcase screenshots
+            vm.ScewinPath = @"C:\Tools\SCEWIN\SCEWIN_64.exe";
+            vm.IsScewinReady = true;
+            vm.IsDriversReady = true;
+            vm.ScewinDetails = $"v5.05 • {vm.L10n["Status_DriversReady"]}";
+
+            // Stage two realistic tweaks so the right-hand Pending Diffs sidebar looks alive
+            foreach (var tok in vm.QuickTweakTokens.Take(2))
+            {
+                if (tok.HasOptions && tok.Options.Count > 1)
+                {
+                    var alt = tok.Options.FirstOrDefault(o => o != tok.OriginalOption);
+                    if (alt != null) tok.CurrentOption = alt;
+                }
             }
 
             // Set up dual dump comparison data
@@ -112,11 +129,9 @@ public class RenderUiTests
             {
                 var parser = new Services.ScewinParser();
                 vm.ComparisonDumpA = vm.CurrentDump;
-                vm.ComparisonDumpAPath = "nvram_dump_20260905_202547.txt";
-                vm.ComparisonDumpAInfo = "MSI MPG B550 GAMING PLUS • 1868 параметров";
-                vm.ComparisonDumpB = parser.Parse(File.ReadAllText(dumpBPath), Path.GetFileName(dumpBPath));
-                vm.ComparisonDumpBPath = "nvram_dump_20260905_204705.txt";
-                vm.ComparisonDumpBInfo = "AM5 Profile (Друг) • 3140 параметров";
+                vm.ComparisonDumpAPath = "nvram_b550_current.txt";
+                vm.ComparisonDumpB = parser.Parse(File.ReadAllText(dumpBPath), "nvram_am5_reference.txt");
+                vm.ComparisonDumpBPath = "nvram_am5_reference.txt";
                 vm.RunComparisonCommand.Execute(null);
             }
 
@@ -126,18 +141,24 @@ public class RenderUiTests
             var pageMap = new Dictionary<string, string>
             {
                 { "Dashboard", "01_dashboard.png" },
-                { "Memory", "02_memory_tuning.png" },
-                { "Overclocking", "08_overclocking.png" },
-                { "PciePower", "03_pcie_power.png" },
-                { "CpuPower", "04_cpu_power.png" },
-                { "RawTokens", "05_raw_tokens.png" },
-                { "ProfilesDiff", "06_dual_dump_comparison.png" },
-                { "Settings", "07_settings.png" }
+                { "Overclocking", "02_overclocking.png" },
+                { "Memory", "03_memory_tuning.png" },
+                { "PciePower", "04_pcie_power.png" },
+                { "CpuPower", "05_cpu_power.png" },
+                { "CoolingPower", "06_cooling_vrm.png" },
+                { "SystemDevices", "07_system_devices.png" },
+                { "RawTokens", "08_raw_tokens.png" },
+                { "ProfilesDiff", "09_dual_dump_comparison.png" },
+                { "Settings", "10_settings.png" }
             };
 
-            var visual = (UIElement)window.Content;
-            visual.Measure(new Size(1350, 850));
-            visual.Arrange(new Rect(0, 0, 1350, 850));
+            const int width = 1440;
+            const int height = 900;
+            var visual = (FrameworkElement)window.Content;
+            visual.Width = width;
+            visual.Height = height;
+            visual.Measure(new Size(width, height));
+            visual.Arrange(new Rect(0, 0, width, height));
 
             foreach (var kvp in pageMap)
             {
@@ -153,7 +174,7 @@ public class RenderUiTests
                 System.Windows.Threading.Dispatcher.PushFrame(frame);
                 visual.UpdateLayout();
 
-                var rtb = new RenderTargetBitmap(1350, 850, 96, 96, PixelFormats.Pbgra32);
+                var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
                 rtb.Render(visual);
 
                 var encoder = new PngBitmapEncoder();

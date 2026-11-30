@@ -1,180 +1,148 @@
-# SCEWIN Studio
+# ⚡ SCEWIN Studio (WPF · v2.1.0)
 
-[English](README.en.md) | [Русский](README.md)
+<div align="center">
+  <img src="docs/screenshots/showcase_github_en.png" width="100%" alt="SCEWIN Studio v2.1 Showcase" />
 
-SCEWIN Studio is a graphical configuration interface and diagnostic utility for inspecting, modifying, and comparing AMI Aptio V UEFI NVRAM setup variables on x86-64 platforms. The utility interfaces with the American Megatrends Setup Configuration Engine (AMISCE / SCEWIN) driver stack, providing direct access to firmware setup tokens without requiring interactive UEFI Setup menu navigation.
+  <br />
 
-Designed primarily for low-level tuning on AMD AM4/AM5 platforms and modern Intel motherboards, the application is optimized for firmware tables exceeding 3,000 to 4,000 NVRAM setup tokens, ensuring smooth navigation, virtualized rendering, and safe configuration deployment.
+  [![Download](https://img.shields.io/badge/Download-Windows_x64_EXE-0078D4?logo=windows11&logoColor=white)](https://github.com/hiez1337/SCEWIN-Studio/releases/latest/download/SCEWIN_Studio.exe)
+  [![Release](https://img.shields.io/github/v/release/hiez1337/SCEWIN-Studio?label=Release&color=1D6BFF)](https://github.com/hiez1337/SCEWIN-Studio/releases/latest)
+  [![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+  [![WPF](https://img.shields.io/badge/WPF-ModernWpfUI_0.9.6-0078D4?logo=windows11&logoColor=white)](https://github.com/Kinnara/ModernWpf)
+  [![UEFI](https://img.shields.io/badge/UEFI-AMI_Aptio_V-2EA043)](https://www.ami.com/)
+  [![Build CI](https://github.com/hiez1337/SCEWIN-Studio/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/hiez1337/SCEWIN-Studio/actions/workflows/build.yml)
 
----
+  <br />
 
-## Overview
-
-Modern UEFI implementations expose thousands of configurable setup parameters through HII (Human Interface Infrastructure) data structures stored in SPI flash NVRAM. Many performance-critical parameters—such as sub-timings, Precision Boost Overdrive scalar limits, Curve Optimizer offsets, PCIe ASPM link states, and bus clock dividers—are often hidden from standard vendor BIOS setup menus or scattered across vendor-specific sub-menus.
-
-SCEWIN Studio parses raw SCEWIN NVRAM dumps, categorizes all discovered tokens into functional domains, and provides a structured interface for reading, modifying, and staging firmware adjustments. Modified values can either be written directly to active NVRAM via the AMI kernel driver or exported as minimal delta scripts for scriptable flashing.
-
----
-
-## System Requirements
-
-- Operating System: Windows 10 (build 19041 or newer) or Windows 11, 64-bit.
-- Firmware Architecture: AMI Aptio V UEFI.
-- Administrative Privileges: Administrator rights are required to load the AMI kernel driver (`amifldrv64.sys` or `amigendrv64.sys`) for live NVRAM access.
-- Runtime Prerequisites:
-  - Standalone package (`SCEWIN_Studio.exe` or `SCEWIN_Studio_win-x64_SelfContained.zip`): None.
-  - Framework-dependent package (`SCEWIN_Studio_win-x64_FrameworkDependent.zip`): Microsoft .NET 8 Desktop Runtime (x64).
+  [🇷🇺 Русский](README.md) · **🇬🇧 English** · [📋 Changelog](CHANGELOG.md) · [🖼️ Screenshot Gallery](docs/screenshots/README.md)
+</div>
 
 ---
 
-## Architecture and Capabilities
+## 📖 Project Overview
 
-### Token Categorization Engine
+**SCEWIN Studio** is a native desktop configurator and diagnostic utility for Windows 10/11 designed to inspect, safely modify, and compare **UEFI NVRAM** setup variables on **AMI Aptio V** motherboards (AMD AM4/AM5 and modern Intel platforms). Built on top of the official **American Megatrends Setup Configuration Engine (AMISCE / SCEWIN)** driver stack, it provides direct access to hidden BIOS tuning controls right from Windows without rebooting into interactive UEFI Setup menus.
 
-Raw NVRAM dumps present setup variables as unorganized linear lists of HII question blocks. SCEWIN Studio implements a multi-stage classification pipeline that evaluates question strings, help descriptions, and token offsets:
-
-- Memory Subsystem: Primary, secondary, and turnaround timings, drive strengths, bus termination (ProcODT, RttPark/Nom/Wr), and clock dividers.
-- Overclocking and PBO: Precision Boost Overdrive operational modes, scalar multipliers, PPT/TDC/EDC power thresholds, and per-core Curve Optimizer magnitudes.
-- PCIe and Power Management: Active State Power Management (ASPM L0s/L1/L1 substates), Resizable BAR (ReBAR), Above 4G Decoding, and PCIe slot bifurcation modes.
-- CPU Power and C-States: Global C-State controls, DF C-States, Core Performance Boost (CPB), and Collaborative Processor Performance Control (CPPC).
-- Raw Catalog: Unfiltered access to every discovered token with debounced full-text searching across names, hex offsets, and help strings.
-
-### Multi-Tier Memory Disambiguation
-
-AMD UEFI implementations often contain duplicate tokens representing identical hardware parameters across different firmware layers:
-
-- AMD CBS (AmdSetup): Hardware-level AGESA parameters executed directly by the processor memory initialization routines.
-- MSI OC Engine / OEM Overlays: Vendor-specific setup menus that translate user values into AGESA parameters, frequently using `0 = Auto` semantics instead of raw timing values.
-- AMD PBS: Platform-level peripheral and board-specific duplicate tokens.
-
-SCEWIN Studio identifies these tiers automatically, distinguishing authoritative AGESA controls from vendor overlays to prevent conflicting adjustments.
-
-### Dual Dump Comparison Engine
-
-The comparison engine performs deterministic side-by-side differential analysis between two distinct NVRAM dumps:
-
-- Token Alignment: Matches variables across firmware revisions using normalized question identifiers and token offsets.
-- Differential Filtering: Segregates parameters into Modified, Identical, Exclusive to Dump A, and Exclusive to Dump B.
-- Delta Export: Generates minimal diff scripts containing solely the modified tokens with verified HII CRC32 headers, minimizing write cycles and eliminating collateral register modifications.
-
-### Safety Model
-
-Firmware configuration errors can lead to non-bootable hardware states requiring CMOS clearing. SCEWIN Studio implements multiple defensive layers:
-
-- Pre-Write Backup: Automatically captures a full timestamped NVRAM dump before applying any modifications to the system.
-- Staging and Review: All modifications are buffered in a persistent review drawer; changes must be explicitly inspected prior to commit.
-- CRC32 Validation: Ensures exported delta scripts match the target firmware's HII checksum.
-- Process Hygiene: Cleans up orphaned driver handles and background processes to avoid locking firmware devices.
+Version **v2.1.0** is built with **C# / .NET 8**, **WPF**, and **ModernWpfUI**, delivering hardware-virtualized browsing for **3,000–4,000+ NVRAM tokens**, **10 specialized BIOS tabs**, clear **`1×` vs `×N`** multiplicity badges with 1-click duplicate synchronization, 3-tier memory disambiguation (**AMD CBS / MSI OC Overlay / AMD PBS**), and a deterministic 7-pass dual dump comparison engine.
 
 ---
 
-## UI Overview
+## 🖥️ Screens & Capabilities Summary
 
-### Dashboard
-Connection status, motherboard hardware identity, BIOS version string, HII CRC32 checksum, system quick-tweak cards, and the pending changes review panel.
+| Screen | Screenshot | Key Functionality | Implemented Components |
+|:---|:---:|:---|:---|
+| **1. Dashboard** | [Preview](docs/screenshots/01_dashboard.png) | Aptio V connection status, motherboard identity, BIOS version, HII CRC32, quick-tweak cards, collapsible `1×/×N` guide, and live Staged Changes drawer. | `DashboardView.xaml`, `DiffViewerControl.xaml`, `TokenCard.xaml` |
+| **2. Overclocking & PBO** | [Preview](docs/screenshots/02_overclocking.png) | Precision Boost Overdrive modes, scalar multipliers, `PPT`/`TDC`/`EDC` power limits, CPU/GFX voltages, and per-core Curve Optimizer offsets. | `OverclockingView.xaml`, chip filters, numeric steppers, `×N` sync |
+| **3. Memory & Timings** | [Preview](docs/screenshots/03_memory_tuning.png) | Primary/secondary/tertiary timings, `FCLK`/`UCLK`, `ProcODT`/`Rtt*` terminations, split across **AMD CBS**, **MSI Click BIOS (`0=Auto`)**, and **AMD PBS**. | `MemoryView.xaml`, 3-tier detector, collapsible `Expander` panels |
+| **4. PCIe & ASPM** | [Preview](docs/screenshots/04_pcie_power.png) | `ASPM L0s/L1/L1 Substates`, `Resizable BAR`, `Above 4G Decoding`, slot bifurcation, `xGMI`, and `D3Cold` power states. | `PciePowerView.xaml`, `ScewinParser` (PCIe domain classifier) |
+| **5. CPU & C-States** | [Preview](docs/screenshots/05_cpu_power.png) | `Global C-State Control`, `DF C-States`, `CPB`, autonomous `CPPC` frequency control, `NUMA`, `Opcache`, and platform sleep profiles. | `CpuPowerView.xaml`, `TokenCard.xaml`, `Optimal` badges |
+| **6. Cooling & VRM** | [Preview](docs/screenshots/06_cooling_vrm.png) | `Smart Fan` thermal profiles, temperature ceilings (`TjMax`, `Tskin`), VRM power control, and `Loadline Calibration`. | `CoolingPowerView.xaml`, thermal & VRM domain rules |
+| **7. Peripherals & Boot** | [Preview](docs/screenshots/07_system_devices.png) | USB/XHCI/Thunderbolt, networking (LAN/Wi-Fi/BT), audio/RGB, `Fast Boot`/`CSM`, security (`fTPM`, `Secure Boot`, `IOMMU`, `DMA`), and `SATA`/`NVMe`/`RAID`. | `SystemDevicesView.xaml`, 6 subsystem filter chips |
+| **8. All NVRAM Tokens** | [Preview](docs/screenshots/08_raw_tokens.png) | Full virtualized catalog of every firmware token with debounced async search across names, `TokenId`, hex offsets, and help strings. | `RawTokensView.xaml`, `ObservableRangeCollection`, debounced filter |
+| **9. Profiles & Comparison** | [Preview](docs/screenshots/09_dual_dump_comparison.png) | Side-by-side AM4/AM5 dump comparison, difference breakdown, 1-click **“← Apply from B”**, **“⇄ Swap A ↔ B”**, and delta/CSV report export. | `ProfilesDiffView.xaml`, `DumpComparer` (7-pass matcher) |
+| **10. Settings & Drivers** | [Preview](docs/screenshots/10_settings.png) | `SCEWIN_64.exe` path configuration, AMI kernel driver diagnostics, bundled package extraction, and instant UI language toggle (`RU` / `EN`). | `SettingsView.xaml`, `ScewinDetector`, `LocalizationService` |
 
-![Dashboard](docs/screenshots/ui/01_dashboard.png)
+<details>
+<summary>🖼️ Expand full-size screenshots (1440×900)</summary>
 
-### Memory Tuning
-Three-tier memory hierarchy displaying AMD CBS, vendor OC engine, and AMD PBS parameters with chip-based sub-category filtering.
+<br />
 
-![Memory Tuning](docs/screenshots/ui/02_memory_tuning.png)
+**1. Dashboard & Live Diff Sidebar**
+![Dashboard](docs/screenshots/01_dashboard.png)
 
-### Overclocking and PBO
-Precision Boost Overdrive configuration, scalar settings, power envelope limits (PPT/TDC/EDC), and per-core Curve Optimizer signed offsets.
+**2. AMD Overclocking, PBO & Curve Optimizer**
+![Overclocking](docs/screenshots/02_overclocking.png)
 
-![Overclocking](docs/screenshots/ui/03_overclocking.png)
+**3. Memory & Timings (AMD CBS / MSI OC / AMD PBS)**
+![Memory Tuning](docs/screenshots/03_memory_tuning.png)
 
-### PCIe and ASPM Configuration
-Bus power management, ASPM link states, L1 substate policies, Resizable BAR, and slot bifurcation control.
+**4. PCIe Bus, ASPM & Bifurcation**
+![PCIe and ASPM](docs/screenshots/04_pcie_power.png)
 
-![PCIe and Power](docs/screenshots/ui/04_pcie_power.png)
+**5. CPU Power & C-States**
+![CPU Power](docs/screenshots/05_cpu_power.png)
 
-### CPU Power Management
-Global C-state controls, DF C-states, CPPC autonomous frequency selection, and platform sleep state configurations.
+**6. Cooling, Smart Fan & VRM**
+![Cooling and VRM](docs/screenshots/06_cooling_vrm.png)
 
-![CPU Power](docs/screenshots/ui/05_cpu_power.png)
+**7. Peripherals, Security & Boot**
+![Peripherals and Boot](docs/screenshots/07_system_devices.png)
 
-### Raw Tokens Catalog
-Virtualized token browser providing rapid filtering, offset inspection, and search across thousands of NVRAM parameters.
+**8. Raw NVRAM Tokens Catalog**
+![Raw Tokens](docs/screenshots/08_raw_tokens.png)
 
-![Raw Tokens Catalog](docs/screenshots/ui/06_raw_tokens.png)
+**9. Dual BIOS Dump Comparison**
+![Dual Dump Comparison](docs/screenshots/09_dual_dump_comparison.png)
 
-### Dual Dump Comparison
-Side-by-side profile comparator with category breakdowns, difference tallies, and delta export capabilities.
+**10. Settings & AMI Driver Diagnostics**
+![Settings](docs/screenshots/10_settings.png)
 
-![Dual Dump Comparison](docs/screenshots/ui/07_dual_dump_comparison.png)
-
-### Settings and Driver Diagnostics
-Detection and management of local AMI SCEWIN executables and kernel driver installation.
-
-![Settings](docs/screenshots/ui/08_settings.png)
-
----
-
-## Installation and Usage
-
-### Obtaining Binaries
-
-Compiled packages are available under [GitHub Releases](https://github.com/hiez1337/SCEWIN-Studio/releases):
-
-- `SCEWIN_Studio.exe`: Single-file portable executable containing the application runtime and embedded AMI drivers.
-- `SCEWIN_Studio_win-x64_SelfContained.zip`: Standalone archive for environments where running from an extracted directory is preferred.
-- `SCEWIN_Studio_win-x64_FrameworkDependent.zip`: Minimal archive requiring the system to have .NET 8 Desktop Runtime installed.
-
-### Basic Workflow
-
-1. Run `SCEWIN_Studio.exe` as Administrator.
-2. Click "Read NVRAM" to dump current firmware configuration, or click "Load Dump" to open an existing NVRAM text export.
-3. Browse tokens via domain-specific navigation tabs or use the Raw Tokens catalog.
-4. Adjust parameters as needed. All changes are recorded in the Staged Changes panel on the right.
-5. Review the staged modifications.
-6. Click "Apply to NVRAM" to flash the changes directly, or click "Export Diff" to save a minimal AMISCE script for deferred or external execution.
-7. Reboot the system for firmware changes to take effect.
+</details>
 
 ---
 
-## Building from Source
+## 🛠️ Tech Stack & Architecture
 
-### Prerequisites
+### Smart Classification, `1×`/`×N` Sync & Memory Tiers
+- **Multiplicity Badges (`1×` vs `×N`)**: Every setting card displays a green **`1×`** badge (unique firmware token) or an amber **`×N (#k/N)`** badge (duplicated across PCIe ports or overlapping BIOS menus), paired with **“Show all (×N)”** and **“Apply to all (×N)”** actions for safe 1-click sync.
+- **3-Tier Memory Disambiguation**: Automatically separates hardware-level **AMD CBS (`AmdSetup`, hex timings)**, vendor **MSI OC Engine / OEM overlays (`0 = Auto`)**, and **AMD PBS** duplicates to prevent conflicting writes across firmware layers.
+- **7-Pass Dual Comparison Engine (`DumpComparer`)**: Deterministic matching pipeline (`TokenId + Offset` → `TokenId` → `HelpString` → `MemoryTier` → `SubCategory` → value type) with 1-click staging from Profile B.
+- **High-Scale UI Performance**: Virtualized `VirtualizingPanel` + `ObservableRangeCollection` parsing **3,500–4,000 NVRAM tokens in under 350 ms** with responsive search and instant tab switching.
 
-- Windows 10/11 x64 (build 19041+)
-- [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+### Safety & Resilience Model
+- **Pre-Write Original Backup**: Automatically writes a full timestamped backup of the **original** BIOS values before any NVRAM flash operation.
+- **Staged Diff Review**: All edits accumulate in the right-hand review drawer with explicit confirmation and **HII CRC32** checksum validation.
+- **Hardened Process Hygiene**: Uses `ProcessStartInfo.ArgumentList`, strict embedded `SCEWIN.zip` allowlist validation, Win32 Job Object isolation, `finally`-guaranteed temp diff cleanup, and CSV Formula Injection protection (`CWE-1236`).
 
-### Compilation
+### Modular Architecture (UI · Core · Firmware)
+```text
+┌──────────────────────────────┐     ┌──────────────────────────────┐     ┌──────────────────────────────┐
+│    SCEWIN Studio (WPF UI)    │     │   Core Engine (.NET 8 / C#)  │     │   AMI Aptio V & Storage      │
+│  10 Views · MVVM · Diff Dock │────▶│  Parser · Comparer · Runner  │────▶│  SCEWIN_64 · %LocalAppData%  │
+├──────────────────────────────┤     ├──────────────────────────────┤     ├──────────────────────────────┤
+│ • ModernWpfUI (Dark Fluent)  │     │ • 10-domain token classifier │     │ • amifldrv64 / amigendrv64   │
+│ • CommunityToolkit.Mvvm      │     │ • 3-tier DRAM disambiguator  │     │ • Timestamped CRC32 backups  │
+│ • Virtualized 4,000+ tokens  │     │ • 7-pass DumpComparer engine │     │ • Atomic settings.json       │
+│ • Live RU / EN localization  │     │ • Minimal diff script writer │     │ • Isolated temp diff scripts │
+└──────────────────────────────┘     └──────────────────────────────┘     └──────────────────────────────┘
+```
 
-Clone the repository and build the release configuration using the .NET CLI:
+---
+
+## 🚀 Installation & Usage
+
+### 1. Pre-built Windows x64 Binary (Recommended)
+1. Download the standalone **[SCEWIN_Studio.exe](https://github.com/hiez1337/SCEWIN-Studio/releases/latest/download/SCEWIN_Studio.exe)** from [GitHub Releases](https://github.com/hiez1337/SCEWIN-Studio/releases/latest) — no `.NET` installation required (`SelfContained.zip` and compact `FrameworkDependent.zip` archives are also published).
+2. Run `SCEWIN_Studio.exe` **as Administrator** for live NVRAM reads/writes via the AMI kernel driver (offline dump inspection and comparison run without elevation).
+3. Click **“Read from BIOS”** to dump current NVRAM variables, or click **“Open Dump File...”** to inspect an existing export.
+4. Adjust settings across domain tabs and review all queued edits in the right-hand **Staged Changes (Diff)** panel.
+5. Click **“Apply Changes to NVRAM”** (or export a minimal delta script) and reboot for firmware changes to take effect.
+
+### 2. Building from Source & Running Tests
+**Prerequisites**: Windows 10 (build 19041+) or Windows 11 (x64), [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 ```powershell
+# Clone repository
 git clone https://github.com/hiez1337/SCEWIN-Studio.git
 cd SCEWIN-Studio
 
-# Build the solution
+# Run the xUnit test suite (189+ tests including UI layout audit)
+dotnet test SCEWIN_Studio.sln -c Release
+
+# Build solution in Release configuration
 dotnet build SCEWIN_Studio.sln -c Release
 
 # Publish self-contained single-file executable
 dotnet publish src/SCEWIN_Studio/SCEWIN_Studio.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ./publish/self-contained
 ```
 
----
-
-## Verification and Testing
-
-The repository contains an automated test suite implemented in xUnit:
-
-```powershell
-dotnet test SCEWIN_Studio.sln -c Release
-```
-
-Test coverage includes:
-- Parser correctness across real-world AM4 (AMD B550) and AM5 (AMD X670/B650) firmware exports.
-- Performance validation under high token counts (3,500 to 4,000 tokens parsed in under 350 ms).
-- Thread-safe collection operations and debounced search filtering.
-- Two-way dump diffing logic and duplicate token handling.
-- Localization resource integrity across supported locales.
+The automated test suite validates real **AMD AM4 (B550)** and **AM5 (X670/B650)** firmware exports, parser throughput (3,500–4,000 tokens under 350 ms), 7-pass diff matching, security regressions, RU/EN localization integrity, and geometric UI layout audits at `1300×820` and `1920×1080`.
 
 ---
 
-## Disclaimer
+## 🔐 Local Data, Privileges & Disclaimer
 
-SCEWIN Studio writes directly to UEFI NVRAM registers via kernel-level device drivers. Setting invalid timings, voltages, or frequency dividers may cause boot failures requiring a physical CMOS reset (Clear CMOS). Always maintain verified NVRAM backups before applying untested parameter modifications.
+- **System Requirements**: Windows 10 (19041+) or Windows 11 64-bit, **AMI Aptio V UEFI** motherboard firmware.
+- **Administrative Privileges**: Required only when invoking the AMI kernel driver (`amifldrv64.sys` / `amigendrv64.sys`) for live NVRAM operations; offline inspection and comparison work as a standard user.
+- **Local Storage**: Settings, automatic pre-write NVRAM backups, and temporary diff scripts are stored under `%LocalAppData%\SCEWIN_Studio` (temporary write scripts are cleaned up automatically in `finally`).
+- **Disclaimer**: SCEWIN Studio writes directly to UEFI NVRAM registers. Applying incompatible timings, voltages, or bus dividers may prevent POST and require a physical **Clear CMOS** reset. Always keep a verified backup dump and apply experimental tweaks in small batches.
